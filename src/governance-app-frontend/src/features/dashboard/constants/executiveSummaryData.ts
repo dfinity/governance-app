@@ -96,7 +96,7 @@ const NOVEMBER_2026: MonthlyGovernanceSummary = {
     {
       icon: 'network',
       title: 'Network operations & infrastructure',
-      description: 'Swiss subnet 3zsyy deleted; subnet re2t4 recovered; zh2 data center retired',
+      description: 'Swiss subnet deleted; subnet re2t4 recovered',
       highlights: [
         { value: 299, label: 'rollouts completed' },
         { value: 11, label: 'GuestOS versions' },
@@ -117,10 +117,10 @@ const NOVEMBER_2026: MonthlyGovernanceSummary = {
     {
       icon: 'community',
       title: 'Community governance',
-      description: 'Nine Gen1 node providers renewed for 24 months; Menese Privacy SNS approved',
+      description: 'Nine Gen1 node providers renewed; Menese Privacy SNS approved',
       highlights: [
+        { value: 1, label: 'motion passed' },
         { value: 9, label: 'Gen1 providers renewed' },
-        { value: 288, label: 'Gen1 nodes renewed' },
         { value: 1, label: 'SNS launch approved' },
       ],
     },
@@ -135,7 +135,7 @@ const NOVEMBER_2026: MonthlyGovernanceSummary = {
     {
       title: 'Create an SNS DAO for the Menese privacy infrastructure',
       outcome: 'passed',
-      label: 'Launch approved',
+      label: 'Launch Approved',
     },
     {
       title: 'Delete the rented Swiss subnet 3zsyy',
