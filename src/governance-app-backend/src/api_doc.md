@@ -260,11 +260,14 @@ keeps its voting rewards when the user does not vote. Call `manage_neuron`
 - If it succeeds, the response is
   `command = opt variant { SetFollowing = record {} }`.
 - The call replaces the followees of each topic that it lists. It does not
-  change the other topics. An empty `followees` list stops the following on
+  change the other topics. An empty `followees` list removes the followees of
   that topic.
 - Topic 0 follows on all topics, except governance (4) and SNS and Neurons'
   Fund (14). A neuron that follows on a specific topic uses those followees for
   that topic, not the topic 0 followees.
+- A topic without followees falls back to the topic 0 followees, if the topic
+  is not 4 or 14. So an empty list does not always stop the following. To
+  stop it, also clear topic 0, and tell the user which topics that changes.
 - A topic has 15 followees or fewer.
 - Each followee must be a public neuron, for example a known neuron, or a
   neuron that the user controls or is a hotkey of.
@@ -302,6 +305,8 @@ Correct use of a change of following and a refresh:
   the name or ID of each followee. Change it only after the user confirms.
 - If `voting_power_refreshed_timestamp_seconds` is more than 5 months old, tell
   the user, and offer a refresh.
+- Before a refresh, show the user each neuron ID to refresh. Refresh only after
+  the user confirms.
 
 ### Other methods
 
