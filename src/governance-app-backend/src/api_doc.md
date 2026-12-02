@@ -126,7 +126,7 @@ upgrade.
 
 The NNS governance canister, `rrkah-fqaaa-aaaaa-aaaaq-cai`, keeps the neurons
 and the proposals. This section covers only how to read proposals and neurons,
-and how to vote.
+vote, set the following of a neuron, and refresh its voting power.
 
 ### Identity and access
 
@@ -136,7 +136,8 @@ and how to vote.
   them.
 - `ballots` holds only the ballots of the neurons that the caller controls or
   is a hotkey of.
-- A vote needs a call from the controller or a hotkey of the neuron.
+- A vote, a change of following, and a refresh of voting power need a call
+  from the controller or a hotkey of the neuron.
 
 ### Codes
 
@@ -168,6 +169,16 @@ and how to vote.
 - To list only the open proposals, set `include_status = vec { 1 }`. An empty
   `vec` in `include_status`, `exclude_topic`, or `include_reward_status` does
   not filter.
+- To explain a proposal, set `return_self_describing_action = opt true` in
+  `list_proposals`. Then `proposal` has a `self_describing_action` with a
+  readable `type_name`, a `type_description`, and the `value` of the action.
+  The `value` can be empty, for example for a large action.
+- `get_proposal_info` has no such option. For one proposal, call
+  `list_proposals` with `before_proposal = opt record { id = <id + 1> }` and
+  `limit = 1`, and check that the result has the ID that you want.
+- When you show a proposal, also give its page in the web app:
+  `https://nns.internetcomputer.org/voting/proposals/<id>`. The user can check
+  the proposal there.
 - Before a vote, read the proposal as an update call. A query response is not
   certified.
 
@@ -179,6 +190,18 @@ and how to vote.
   `page_number`.
 - `full_neurons` has the full data of each neuron, `neuron_infos` has a short
   view. A neuron ID is a `nat64`.
+- `followees` in a full neuron maps each topic to the neuron IDs that the
+  neuron follows on it.
+- `deciding_voting_power` is the voting power that the neuron votes with now.
+  `potential_voting_power` is the voting power that it can have.
+  `voting_power_refreshed_timestamp_seconds` is the time of its last refresh.
+  See "Refresh voting power".
+
+### Known neurons
+
+- `list_known_neurons` (query) returns the known neurons: public neurons with
+  a `name`, a `description`, `links`, and the `committed_topics` that they
+  vote on. They are the common followees.
 
 ### Vote
 
@@ -215,9 +238,80 @@ Correct use of a vote:
   no), and each neuron ID that votes.
 - Vote only after the user confirms these.
 
+### Set following
+
+A neuron that follows other neurons on a topic votes when they vote. This
+keeps its voting rewards when the user does not vote. Call `manage_neuron`
+(update) one time for each neuron:
+
+```candid
+(record {
+  neuron_id_or_subaccount = opt variant { NeuronId = record { id = 123 : nat64 } };
+  command = opt variant {
+    SetFollowing = record {
+      topic_following = opt vec {
+        record { topic = opt 4; followees = opt vec { record { id = 789 : nat64 } } };
+      }
+    }
+  };
+})
+```
+
+- If it succeeds, the response is
+  `command = opt variant { SetFollowing = record {} }`.
+- The call replaces the followees of each topic that it lists. It does not
+  change the other topics. An empty `followees` list removes the followees of
+  that topic.
+- Topic 0 follows on all topics, except governance (4) and SNS and Neurons'
+  Fund (14). A neuron that follows on a specific topic uses those followees for
+  that topic, not the topic 0 followees.
+- A topic without followees falls back to the topic 0 followees, if the topic
+  is not 4 or 14. So an empty list does not always stop the following. To
+  stop it, also clear topic 0, and tell the user which topics that changes.
+- A topic has 15 followees or fewer.
+- Each followee must be a public neuron, for example a known neuron, or a
+  neuron that the user controls or is a hotkey of.
+- Do not set following on topic 1 (neuron management). Followees on topic 1
+  vote on the proposals that manage this neuron, and those proposals can
+  disburse it or change it.
+- A change of following also refreshes the voting power.
+
+### Refresh voting power
+
+If a neuron does not refresh its voting power for 6 months, its
+`deciding_voting_power` starts to go down. After one more month, it is 0, and
+its following on all topics except neuron management is cleared. Then the
+neuron gets fewer voting rewards, or none. `get_network_economics_parameters`
+(query) gives the exact times in `voting_power_economics`.
+
+A vote with the neuron, a change of following, or this call refreshes the
+voting power:
+
+```candid
+(record {
+  neuron_id_or_subaccount = opt variant { NeuronId = record { id = 123 : nat64 } };
+  command = opt variant { RefreshVotingPower = record {} };
+})
+```
+
+- If it succeeds, the response is
+  `command = opt variant { RefreshVotingPower = record {} }`.
+- A refresh does not change the stake, the following, or a vote.
+
+Correct use of a change of following and a refresh:
+
+- Change the following only if the user asks for that change.
+- Before the call, show the user each neuron ID that changes, each topic, and
+  the name or ID of each followee. Change it only after the user confirms.
+- If `voting_power_refreshed_timestamp_seconds` is more than 5 months old, tell
+  the user, and offer a refresh.
+- Before a refresh, show the user each neuron ID to refresh. Refresh only after
+  the user confirms.
+
 ### Other methods
 
 `manage_neuron` has other commands, for example `Disburse`, `Split`,
-`Configure`, and `SetFollowing`. They move ICP or change a neuron, and most of
-them cannot be undone. Do not use them, and do not call the other update
-methods of NNS governance. The user can do these actions in the web app.
+`Configure`, and `Follow`. They move ICP or change a neuron, and most of them
+cannot be undone. Use only `RegisterVote`, `SetFollowing`, and
+`RefreshVotingPower`, and do not call the other update methods of NNS
+governance. The user can do the other actions in the web app.
