@@ -23,7 +23,9 @@ export const YearSummarySection = () => {
   const { fiatCurrency } = useFiatCurrency();
   const summary = useYearSummary(year);
   const viewResult = summary.isPending ? undefined : summary.isError ? 'error' : 'success';
-  const hasNonFinalRates = summary.data?.fiatRatesFinalAtMs !== undefined;
+  // Only the content of a successful load shows the note. An error hides it, also with old data.
+  const showsNonFinalNote =
+    viewResult === 'success' && summary.data?.fiatRatesFinalAtMs !== undefined;
 
   // At most one view and one error for each year selection. A reload for another currency is not a
   // new view.
@@ -35,10 +37,15 @@ export const YearSummarySection = () => {
       viewResult === 'error' ? AnalyticsEvent.ReportViewError : AnalyticsEvent.ReportView,
       { report: 'yearSummary', year: String(year) },
     );
-    if (hasNonFinalRates) {
-      analytics.event(AnalyticsEvent.ReportNonFinalNote, { report: 'yearSummary' });
-    }
-  }, [viewResult, year, hasNonFinalRates]);
+  }, [viewResult, year]);
+
+  // At most one note event for each year selection, also when a reload adds the note.
+  const reportedNote = useRef(false);
+  useEffect(() => {
+    if (!showsNonFinalNote || reportedNote.current) return;
+    reportedNote.current = true;
+    analytics.event(AnalyticsEvent.ReportNonFinalNote, { report: 'yearSummary' });
+  }, [showsNonFinalNote, year]);
 
   return (
     <section className="flex flex-col gap-4" aria-labelledby={titleId}>
@@ -58,6 +65,7 @@ export const YearSummarySection = () => {
           onValueChange={(value: string) => {
             if (!value) return;
             reportedResults.current.clear();
+            reportedNote.current = false;
             setYear(Number(value));
           }}
           aria-label={t(($) => $.reports.yearSummary.year)}

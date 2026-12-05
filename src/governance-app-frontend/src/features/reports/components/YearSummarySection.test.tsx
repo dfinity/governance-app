@@ -190,6 +190,42 @@ describe('YearSummarySection', () => {
     );
   });
 
+  it('reports the note once, when a successful load shows it', () => {
+    const nonFinal = { ...summary, fiatRatesFinalAtMs: Date.UTC(2026, 10, 19) };
+    mocks.useYearSummary.mockReturnValue({ isPending: false, isError: false, data: summary });
+    const { rerender } = render(<YearSummarySection />);
+
+    // A reload for another currency with non-final rates, a failed refetch, and a new load.
+    for (const state of [
+      { isPending: true },
+      { isPending: false, isError: false, data: nonFinal },
+      { isPending: false, isError: true, data: nonFinal },
+      { isPending: false, isError: false, data: nonFinal },
+    ]) {
+      mocks.useYearSummary.mockReturnValue(state);
+      rerender(<YearSummarySection />);
+    }
+
+    expect(
+      mocks.event.mock.calls.filter(([name]) => name === AnalyticsEvent.ReportNonFinalNote),
+    ).toEqual([[AnalyticsEvent.ReportNonFinalNote, { report: 'yearSummary' }]]);
+  });
+
+  it('reports no note when a failed refetch keeps data with non-final rates', () => {
+    mocks.useYearSummary.mockReturnValue({
+      isPending: false,
+      isError: true,
+      data: { ...summary, fiatRatesFinalAtMs: Date.UTC(2026, 10, 19) },
+      refetch: mocks.refetch,
+    });
+    render(<YearSummarySection />);
+
+    expect(mocks.event).not.toHaveBeenCalledWith(
+      AnalyticsEvent.ReportNonFinalNote,
+      expect.anything(),
+    );
+  });
+
   it('shows no note when the fiat values are final', () => {
     mocks.useYearSummary.mockReturnValue({ isPending: false, isError: false, data: summary });
     render(<YearSummarySection />);
