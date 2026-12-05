@@ -105,6 +105,21 @@ describe('YearSummarySection', () => {
     expect(mocks.event).toHaveBeenCalledOnce();
   });
 
+  it('reports a view of a loaded year that the user selects again', async () => {
+    mocks.useYearSummary.mockImplementation((year: number) =>
+      year === 2025 ? { isPending: true } : { isPending: false, isError: false, data: summary },
+    );
+    render(<YearSummarySection />);
+
+    await userEvent.click(screen.getByRole('radio', { name: '2025' }));
+    await userEvent.click(screen.getByRole('radio', { name: '2026 to date' }));
+
+    expect(mocks.event.mock.calls).toEqual([
+      [AnalyticsEvent.ReportView, { report: 'yearSummary', year: '2026' }],
+      [AnalyticsEvent.ReportView, { report: 'yearSummary', year: '2026' }],
+    ]);
+  });
+
   it('reports a view of each year that loads', async () => {
     mocks.useYearSummary.mockReturnValue({ isPending: true });
     const { rerender } = render(<YearSummarySection />);
