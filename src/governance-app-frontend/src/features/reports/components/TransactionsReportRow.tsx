@@ -159,6 +159,7 @@ export const TransactionsReportRow = () => {
           <NonFinalRatesNote
             finalAtMs={lastFile.fiatRatesFinalAtMs}
             currency={lastFile.currency}
+            report="transactions"
             testId="transactions-report-non-final-note"
           />
         )}

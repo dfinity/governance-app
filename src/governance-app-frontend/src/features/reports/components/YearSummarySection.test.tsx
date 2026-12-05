@@ -4,6 +4,8 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AnalyticsEvent } from '@features/analytics/events';
+
 import { MAIN } from '../utils/testUtils';
 import { ReportTransactionType } from '../utils/transactionsCsv';
 import { getYearPeriod, type YearSummary } from '../utils/yearSummary';
@@ -13,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   useYearSummary: vi.fn(),
   downloadCsv: vi.fn(),
   refetch: vi.fn(),
+  event: vi.fn(),
 }));
 
 vi.mock('../hooks/useYearSummary', () => ({ useYearSummary: mocks.useYearSummary }));
@@ -20,7 +23,7 @@ vi.mock('../utils/csv', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../utils/csv')>()),
   downloadCsv: mocks.downloadCsv,
 }));
-vi.mock('@features/analytics/service', () => ({ analytics: { event: vi.fn() } }));
+vi.mock('@features/analytics/service', () => ({ analytics: { event: mocks.event } }));
 
 const ICP = 100_000_000n;
 const NOW = Date.UTC(2026, 10, 16);
@@ -84,6 +87,25 @@ describe('YearSummarySection', () => {
     expect(mocks.downloadCsv).toHaveBeenCalledWith(
       expect.objectContaining({ fileName: 'year-summary-2025.csv' }),
     );
+    expect(mocks.event).toHaveBeenCalledWith(AnalyticsEvent.ReportDownload, {
+      report: 'yearSummary',
+      year: '2025',
+    });
+  });
+
+  it('reports a view of each year that loads', async () => {
+    mocks.useYearSummary.mockReturnValue({ isPending: true });
+    const { rerender } = render(<YearSummarySection />);
+    expect(mocks.event).not.toHaveBeenCalled();
+
+    mocks.useYearSummary.mockReturnValue({ isPending: false, isError: false, data: summary });
+    rerender(<YearSummarySection />);
+    await userEvent.click(screen.getByRole('radio', { name: '2025' }));
+
+    expect(mocks.event.mock.calls).toEqual([
+      [AnalyticsEvent.ReportView, { report: 'yearSummary', year: '2026' }],
+      [AnalyticsEvent.ReportView, { report: 'yearSummary', year: '2025' }],
+    ]);
   });
 
   it('names the columns of the rewards table', () => {
@@ -128,6 +150,9 @@ describe('YearSummarySection', () => {
     });
     render(<YearSummarySection />);
 
+    expect(mocks.event).toHaveBeenCalledWith(AnalyticsEvent.ReportNonFinalNote, {
+      report: 'yearSummary',
+    });
     expect(screen.getByTestId('year-summary-non-final-note').textContent).toBe(
       'The USD values of the last days can still change. Download the report again after 00:00 UTC on Nov 19, 2026 at the earliest. In the new file, check the USD/USD rate date of the last days. If it is earlier than the date of the row, or if this note shows again, try again a few hours later.',
     );
@@ -138,6 +163,10 @@ describe('YearSummarySection', () => {
     render(<YearSummarySection />);
 
     expect(screen.queryByTestId('year-summary-non-final-note')).toBeNull();
+    expect(mocks.event).not.toHaveBeenCalledWith(
+      AnalyticsEvent.ReportNonFinalNote,
+      expect.anything(),
+    );
   });
 
   it('shows no fiat reward income when a reward has no rate', () => {
@@ -161,6 +190,11 @@ describe('YearSummarySection', () => {
       refetch: mocks.refetch,
     });
     render(<YearSummarySection />);
+
+    expect(mocks.event).toHaveBeenCalledWith(AnalyticsEvent.ReportViewError, {
+      report: 'yearSummary',
+      year: '2026',
+    });
 
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
 

@@ -1,5 +1,8 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { AnalyticsEvent } from '@features/analytics/events';
+import { analytics } from '@features/analytics/service';
 
 import { Button } from '@components/button';
 import { Card } from '@components/Card';
@@ -19,6 +22,16 @@ export const YearSummarySection = () => {
   const [year, setYear] = useState(years[0]);
   const { fiatCurrency } = useFiatCurrency();
   const summary = useYearSummary(year);
+  const viewResult = summary.isPending ? undefined : summary.isError ? 'error' : 'success';
+
+  // One event for each year that the user selects, when its summary loads or fails.
+  useEffect(() => {
+    if (viewResult === undefined) return;
+    analytics.event(
+      viewResult === 'error' ? AnalyticsEvent.ReportViewError : AnalyticsEvent.ReportView,
+      { report: 'yearSummary', year: String(year) },
+    );
+  }, [viewResult, year]);
 
   return (
     <section className="flex flex-col gap-4" aria-labelledby={titleId}>
