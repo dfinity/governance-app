@@ -1,7 +1,10 @@
 import { useNavigate } from '@tanstack/react-router';
 import { ChartColumn, CheckCircle2, Coins, Download, type LucideIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { AnalyticsEvent } from '@features/analytics/events';
+import { analytics } from '@features/analytics/service';
 
 import { Button } from '@components/button';
 import { ADVANCED_FEATURES } from '@constants/advancedFeatures';
@@ -76,6 +79,14 @@ export function NewFeatureModal() {
 
   const isOpen = queue.length > 0 && !isDetecting && !isLoginHandoffActive;
 
+  // Counts each announcement one time, also if `isOpen` changes while it is on screen.
+  const trackedShown = useRef<AnnouncementKey | undefined>(undefined);
+  useEffect(() => {
+    if (!isOpen || shown === undefined || trackedShown.current === shown) return;
+    trackedShown.current = shown;
+    analytics.event(AnalyticsEvent.NewFeatureModalOpen, { feature: shown });
+  }, [isOpen, shown]);
+
   const detectedLabels: Partial<Record<AdvancedFeature, string>> = {
     [AdvancedFeature.Subaccounts]: t(($) => $.newFeatureModal.detected.subaccounts),
     [AdvancedFeature.AdvancedFollowing]: t(($) => $.newFeatureModal.detected.advancedFollowing),
@@ -123,6 +134,11 @@ export function NewFeatureModal() {
   const close = (confirm: boolean) => {
     const current = queue[0];
     if (current === undefined) return;
+
+    analytics.event(AnalyticsEvent.NewFeatureModalClose, {
+      feature: current,
+      action: confirm ? 'confirm' : 'dismiss',
+    });
 
     if (!isAdvancedFeature(current)) {
       const page = PAGE_ANNOUNCEMENTS.find(({ key }) => key === current);

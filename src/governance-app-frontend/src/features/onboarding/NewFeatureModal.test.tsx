@@ -4,6 +4,8 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AnalyticsEvent } from '@features/analytics/events';
+
 import {
   COMMAND_PALETTE_SETTINGS_KEY,
   SEEN_FEATURE_ANNOUNCEMENTS_STORAGE_KEY,
@@ -27,7 +29,10 @@ const mocks = vi.hoisted(() => ({
   isLoginHandoffActive: vi.fn(),
   navigate: vi.fn(),
   isPaletteMounted: vi.fn(),
+  event: vi.fn(),
 }));
+
+vi.mock('@features/analytics/service', () => ({ analytics: { event: mocks.event } }));
 
 vi.mock('@hooks/useCommandPaletteOpen', () => ({
   useCommandPaletteMounted: mocks.isPaletteMounted,
@@ -77,6 +82,9 @@ const setReportsAvailable = (available: boolean) =>
 const seenAnnouncements = (storage: ReturnType<typeof createStorage>) =>
   JSON.parse(storage.items.get(SEEN_FEATURE_ANNOUNCEMENTS_STORAGE_KEY) ?? '[]');
 
+const openEvents = () =>
+  mocks.event.mock.calls.filter(([name]) => name === AnalyticsEvent.NewFeatureModalOpen);
+
 describe('NewFeatureModal', () => {
   let storage: ReturnType<typeof createStorage>;
 
@@ -111,8 +119,16 @@ describe('NewFeatureModal', () => {
     );
     expect(mocks.detect).toHaveBeenCalledWith([AdvancedFeature.LedgerDevice]);
 
+    expect(openEvents()).toEqual([
+      [AnalyticsEvent.NewFeatureModalOpen, { feature: AdvancedFeature.LedgerDevice }],
+    ]);
+
     await userEvent.click(screen.getByTestId('new-feature-turn-on-btn'));
 
+    expect(mocks.event).toHaveBeenCalledWith(AnalyticsEvent.NewFeatureModalClose, {
+      feature: AdvancedFeature.LedgerDevice,
+      action: 'confirm',
+    });
     expect(mocks.setFeature).toHaveBeenCalledWith(AdvancedFeature.LedgerDevice, true);
     expect(mocks.notify).toHaveBeenCalledWith(
       expect.any(Function),
@@ -129,6 +145,10 @@ describe('NewFeatureModal', () => {
     expect(screen.queryByTestId('new-feature-detected')).toBeNull();
     await userEvent.click(await screen.findByTestId('new-feature-not-now-btn'));
 
+    expect(mocks.event).toHaveBeenCalledWith(AnalyticsEvent.NewFeatureModalClose, {
+      feature: AdvancedFeature.LedgerDevice,
+      action: 'dismiss',
+    });
     expect(mocks.setFeature).not.toHaveBeenCalled();
     expect(seenAnnouncements(storage)).toEqual([AdvancedFeature.LedgerDevice]);
     await waitFor(() => expect(screen.queryByTestId('new-feature-modal')).toBeNull());
@@ -152,6 +172,12 @@ describe('NewFeatureModal', () => {
     mocks.isLoginHandoffActive.mockReturnValue(true);
     rerender(<NewFeatureModal />);
     expect(screen.queryByTestId('new-feature-modal')).toBeNull();
+    expect(openEvents()).toEqual([]);
+
+    mocks.isLoginHandoffActive.mockReturnValue(false);
+    rerender(<NewFeatureModal />);
+    expect(screen.getByTestId('new-feature-modal')).toBeTruthy();
+    expect(openEvents()).toHaveLength(1);
   });
 
   it('shows nothing to a new user', () => {
@@ -248,6 +274,10 @@ describe('NewFeatureModal', () => {
 
       expect((await screen.findByTestId('new-feature-position')).textContent).toBe('2 of 2');
       expect(screen.getByTestId('new-feature-modal').textContent).toContain('Reports');
+      expect(openEvents()).toEqual([
+        [AnalyticsEvent.NewFeatureModalOpen, { feature: AdvancedFeature.LedgerDevice }],
+        [AnalyticsEvent.NewFeatureModalOpen, { feature: PageAnnouncement.Reports }],
+      ]);
     });
   });
 });

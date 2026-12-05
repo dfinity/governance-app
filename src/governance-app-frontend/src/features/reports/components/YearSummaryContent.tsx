@@ -67,7 +67,10 @@ export const YearSummaryContent = ({ summary, currency, sectionTitleId }: Props)
       fileName: t(($) => $.reports.yearSummary.fileName, { year: period.year }),
       content: buildYearSummaryCsv({ summary, currency, labels: csvLabels }),
     });
-    analytics.event(AnalyticsEvent.ReportDownload, { report: 'yearSummary' });
+    analytics.event(AnalyticsEvent.ReportDownload, {
+      report: 'yearSummary',
+      year: String(period.year),
+    });
   };
 
   return (
