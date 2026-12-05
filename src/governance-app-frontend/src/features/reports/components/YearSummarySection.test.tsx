@@ -93,6 +93,18 @@ describe('YearSummarySection', () => {
     });
   });
 
+  it('reports no new view when the summary reloads for another currency', () => {
+    mocks.useYearSummary.mockReturnValue({ isPending: false, isError: false, data: summary });
+    const { rerender } = render(<YearSummarySection />);
+
+    mocks.useYearSummary.mockReturnValue({ isPending: true });
+    rerender(<YearSummarySection />);
+    mocks.useYearSummary.mockReturnValue({ isPending: false, isError: false, data: summary });
+    rerender(<YearSummarySection />);
+
+    expect(mocks.event).toHaveBeenCalledOnce();
+  });
+
   it('reports a view of each year that loads', async () => {
     mocks.useYearSummary.mockReturnValue({ isPending: true });
     const { rerender } = render(<YearSummarySection />);

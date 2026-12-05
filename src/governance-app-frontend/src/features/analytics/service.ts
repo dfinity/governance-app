@@ -15,6 +15,9 @@ import {
 
 class AnalyticsService {
   private isInitialized = false;
+  // Events from before `init()`, such as one from an effect of a child of the layout that starts
+  // the tracker. They go after the first pageview.
+  private pendingEvents: { name: string; options: PlausibleEventOptions }[] = [];
   private properties: Record<string, string> = {};
   // Read when the module loads, before a router redirect can drop the query.
   private landingCampaign = getCampaignParams(window.location.search);
@@ -78,6 +81,7 @@ class AnalyticsService {
     this.lastPageviewPath = window.location.pathname;
 
     this.track('pageview');
+    for (const { name, options } of this.pendingEvents.splice(0)) this.track(name, options);
     // After the pageview, so that a web vital never opens a visit.
     this.startWebVitals();
   }
@@ -93,10 +97,16 @@ class AnalyticsService {
     props?: Record<string, string>,
     options?: Omit<PlausibleEventOptions, 'props'>,
   ): void {
-    // Local builds never initialize the tracker.
-    if (!this.isInitialized) return;
+    const trackOptions = { props, ...options };
+    if (!this.isInitialized) {
+      // Local builds never initialize the tracker.
+      if (PLAUSIBLE_DOMAIN_URL && !IS_LOCAL) {
+        this.pendingEvents.push({ name: event, options: trackOptions });
+      }
+      return;
+    }
 
-    this.track(event as string, { props, ...options });
+    this.track(event as string, trackOptions);
   }
 
   /**

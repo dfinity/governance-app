@@ -152,6 +152,25 @@ describe('analytics service', () => {
     expect(track).toHaveBeenLastCalledWith('session_logout', { props: { source: 'user_menu' } });
   });
 
+  it('sends an event from before the start after the first pageview', async () => {
+    setVisibility('hidden');
+    const analytics = await loadService();
+
+    analytics.event(AnalyticsEvent.SessionLogout, { source: 'user_menu' });
+    analytics.init();
+    expect(track).not.toHaveBeenCalled();
+
+    setVisibility('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    analytics.event(AnalyticsEvent.SessionExpired);
+
+    expect(track.mock.calls).toEqual([
+      ['pageview', {}],
+      ['session_logout', { props: { source: 'user_menu' } }],
+      ['session_expired', { props: undefined }],
+    ]);
+  });
+
   it('does not throw if the tracker throws', async () => {
     track.mockImplementation(() => {
       throw new Error('blocked');
