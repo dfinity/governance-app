@@ -23,6 +23,7 @@ export const YearSummarySection = () => {
   const { fiatCurrency } = useFiatCurrency();
   const summary = useYearSummary(year);
   const viewResult = summary.isPending ? undefined : summary.isError ? 'error' : 'success';
+  const hasNonFinalRates = summary.data?.fiatRatesFinalAtMs !== undefined;
 
   // At most one view and one error for each year selection. A reload for another currency is not a
   // new view.
@@ -34,7 +35,10 @@ export const YearSummarySection = () => {
       viewResult === 'error' ? AnalyticsEvent.ReportViewError : AnalyticsEvent.ReportView,
       { report: 'yearSummary', year: String(year) },
     );
-  }, [viewResult, year]);
+    if (hasNonFinalRates) {
+      analytics.event(AnalyticsEvent.ReportNonFinalNote, { report: 'yearSummary' });
+    }
+  }, [viewResult, year, hasNonFinalRates]);
 
   return (
     <section className="flex flex-col gap-4" aria-labelledby={titleId}>

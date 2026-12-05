@@ -1,6 +1,9 @@
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { AnalyticsEvent } from '@features/analytics/events';
+import { analytics } from '@features/analytics/service';
+
 import { Input } from '@components/Input';
 import { Label } from '@components/Label';
 import { NativeSelect, NativeSelectOption } from '@components/NativeSelect';
@@ -52,7 +55,11 @@ export const TransactionsReportRow = () => {
       { range, period },
       {
         onSuccess: (file) => {
-          if (file) setLastFile(file);
+          if (!file) return;
+          setLastFile(file);
+          if (file.fiatRatesFinalAtMs !== undefined) {
+            analytics.event(AnalyticsEvent.ReportNonFinalNote, { report: 'transactions' });
+          }
         },
       },
     );
@@ -159,7 +166,6 @@ export const TransactionsReportRow = () => {
           <NonFinalRatesNote
             finalAtMs={lastFile.fiatRatesFinalAtMs}
             currency={lastFile.currency}
-            report="transactions"
             testId="transactions-report-non-final-note"
           />
         )}

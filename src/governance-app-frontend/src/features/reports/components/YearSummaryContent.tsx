@@ -178,7 +178,6 @@ export const YearSummaryContent = ({ summary, currency, sectionTitleId }: Props)
         <NonFinalRatesNote
           finalAtMs={summary.fiatRatesFinalAtMs}
           currency={currency}
-          report="yearSummary"
           testId="year-summary-non-final-note"
         />
       )}
