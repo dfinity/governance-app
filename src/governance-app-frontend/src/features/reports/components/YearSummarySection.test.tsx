@@ -94,15 +94,20 @@ describe('YearSummarySection', () => {
   });
 
   it('reports no new view when the summary reloads for another currency', () => {
-    mocks.useYearSummary.mockReturnValue({ isPending: false, isError: false, data: summary });
+    const loaded = { isPending: false, isError: false, data: summary };
+    mocks.useYearSummary.mockReturnValue(loaded);
     const { rerender } = render(<YearSummarySection />);
 
-    mocks.useYearSummary.mockReturnValue({ isPending: true });
-    rerender(<YearSummarySection />);
-    mocks.useYearSummary.mockReturnValue({ isPending: false, isError: false, data: summary });
-    rerender(<YearSummarySection />);
+    // A currency that fails to load, and then the first currency again.
+    for (const state of [{ isPending: true }, { isPending: false, isError: true }, loaded]) {
+      mocks.useYearSummary.mockReturnValue(state);
+      rerender(<YearSummarySection />);
+    }
 
-    expect(mocks.event).toHaveBeenCalledOnce();
+    expect(mocks.event.mock.calls).toEqual([
+      [AnalyticsEvent.ReportView, { report: 'yearSummary', year: '2026' }],
+      [AnalyticsEvent.ReportViewError, { report: 'yearSummary', year: '2026' }],
+    ]);
   });
 
   it('reports a view of a loaded year that the user selects again', async () => {

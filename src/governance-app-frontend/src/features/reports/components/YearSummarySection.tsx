@@ -24,12 +24,12 @@ export const YearSummarySection = () => {
   const summary = useYearSummary(year);
   const viewResult = summary.isPending ? undefined : summary.isError ? 'error' : 'success';
 
-  // One event for each year selection, when its summary loads or fails. A reload for another
-  // currency is not a new view.
-  const lastViewResult = useRef<typeof viewResult>(undefined);
+  // At most one view and one error for each year selection. A reload for another currency is not a
+  // new view.
+  const reportedResults = useRef(new Set<NonNullable<typeof viewResult>>());
   useEffect(() => {
-    if (viewResult === undefined || lastViewResult.current === viewResult) return;
-    lastViewResult.current = viewResult;
+    if (viewResult === undefined || reportedResults.current.has(viewResult)) return;
+    reportedResults.current.add(viewResult);
     analytics.event(
       viewResult === 'error' ? AnalyticsEvent.ReportViewError : AnalyticsEvent.ReportView,
       { report: 'yearSummary', year: String(year) },
@@ -53,7 +53,7 @@ export const YearSummarySection = () => {
           value={String(year)}
           onValueChange={(value: string) => {
             if (!value) return;
-            lastViewResult.current = undefined;
+            reportedResults.current.clear();
             setYear(Number(value));
           }}
           aria-label={t(($) => $.reports.yearSummary.year)}
