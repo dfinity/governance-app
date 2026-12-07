@@ -100,6 +100,8 @@ function AuthenticatedNotFound() {
 
 function UnauthenticatedNotFound() {
   const { t } = useTranslation();
+  // A session can end on the 404 page, which then shows this view.
+  useSignedInProperty();
 
   return (
     <div className="flex min-h-dvh w-full flex-col bg-background text-foreground">
