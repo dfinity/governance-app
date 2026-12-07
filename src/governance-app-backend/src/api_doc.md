@@ -265,6 +265,8 @@ keeps its voting rewards when the user does not vote. Call `manage_neuron`
 - Topic 0 follows on all topics, except governance (4) and SNS and Neurons'
   Fund (14). A neuron that follows on a specific topic uses those followees for
   that topic, not the topic 0 followees.
+- Topic 0 does not let its followees manage this neuron. Only the topic 1
+  followees of the neuron get ballots on the proposals that manage it.
 - A topic without followees falls back to the topic 0 followees, if the topic
   is not 4 or 14. So an empty list does not always stop the following. To
   stop it, also clear topic 0, and tell the user which topics that changes.
