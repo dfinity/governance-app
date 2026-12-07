@@ -42,8 +42,21 @@ function ValueRenderer({ value }: { value: SelfDescribingValue }) {
   return null;
 }
 
+// Governance sends map keys in hash order, so the keys are sorted. These keys come first, in
+// this order, because alphabetical order is not natural for them (for example, "start" and
+// "end" of a canister range).
+const LEADING_MAP_KEYS = ['start', 'end'];
+
+const mapKeyRank = (key: string): number => {
+  const index = LEADING_MAP_KEYS.indexOf(key);
+  return index === -1 ? LEADING_MAP_KEYS.length : index;
+};
+
+const compareMapKeys = (a: string, b: string): number =>
+  mapKeyRank(a) - mapKeyRank(b) || a.localeCompare(b);
+
 function MapRenderer({ entries }: { entries: Array<[string, SelfDescribingValue]> }) {
-  const sorted = entries.toSorted(([a], [b]) => a.localeCompare(b));
+  const sorted = entries.toSorted(([a], [b]) => compareMapKeys(a, b));
 
   return (
     <dl className="flex flex-col gap-3">
