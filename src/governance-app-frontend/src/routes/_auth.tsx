@@ -47,7 +47,6 @@ function AuthLayout() {
 
   useThemeShortcut();
   useScrollResetOnNavigation();
-  // Before the tracker starts, so the first pageview has the property.
   useSignedInProperty();
   // Starts the tracker, and reports a login from a public page.
   useLoginAnalytics();

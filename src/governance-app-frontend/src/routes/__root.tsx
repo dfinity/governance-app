@@ -51,6 +51,8 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 function RootNotFound() {
   const { identity } = useInternetIdentity();
   const isAuthenticated = nonNullish(identity);
+  // Here, because a session can end on this page, which then shows the other view.
+  useSignedInProperty();
 
   if (isAuthenticated) return <AuthenticatedNotFound />;
 
@@ -61,8 +63,6 @@ function AuthenticatedNotFound() {
   const { t } = useTranslation();
 
   useThemeShortcut();
-  // Before the tracker starts, so the first pageview has the property.
-  useSignedInProperty();
 
   useEffect(() => {
     analytics.init();
@@ -100,8 +100,6 @@ function AuthenticatedNotFound() {
 
 function UnauthenticatedNotFound() {
   const { t } = useTranslation();
-  // A session can end on the 404 page, which then shows this view.
-  useSignedInProperty();
 
   return (
     <div className="flex min-h-dvh w-full flex-col bg-background text-foreground">

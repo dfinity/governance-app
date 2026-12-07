@@ -1,5 +1,5 @@
 import { nonNullish } from '@dfinity/utils';
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 
 import { analytics } from '@features/analytics/service';
 
@@ -10,13 +10,15 @@ const SESSION_PROPERTIES = ['has_neurons'];
 
 /**
  * Keeps the `signed_in` property of every event in sync with the session, so signed-out readers
- * can be told apart, and removes the properties of an ended session. Call it before the hook that starts the tracker, so the first pageview has it.
+ * can be told apart, and removes the properties of an ended session.
  */
 export const useSignedInProperty = () => {
   const { identity } = useInternetIdentity();
   const signedIn = nonNullish(identity) ? 'yes' : 'no';
 
-  useEffect(() => {
+  // A layout effect runs before the passive effects of the children, which can start the tracker
+  // or send an event.
+  useLayoutEffect(() => {
     if (signedIn === 'no') analytics.removeProperties(SESSION_PROPERTIES);
     analytics.setProperties({ signed_in: signedIn });
   }, [signedIn]);
