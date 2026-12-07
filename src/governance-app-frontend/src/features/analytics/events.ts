@@ -98,12 +98,19 @@ export enum AnalyticsEvent {
   ShortcutUsed = 'shortcut_used',
   NotFound = 'not_found',
 
+  // New feature modal
+  NewFeatureModalOpen = 'new_feature_modal_open',
+  NewFeatureModalClose = 'new_feature_modal_close',
+
   // Preferences
   ForecastPeriodChange = 'forecast_period_change',
 
   // Reports
   ReportDownload = 'report_download',
   ReportDownloadError = 'report_download_error',
+  ReportView = 'report_view',
+  ReportViewError = 'report_view_error',
+  ReportNonFinalNote = 'report_non_final_note',
 
   // Performance
   WebVital = 'web_vital',

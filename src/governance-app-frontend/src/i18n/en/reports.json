@@ -2,8 +2,9 @@
   "title": "Reports",
   "description": "See a summary of a year, or download your neurons and transactions as CSV files.",
   "exports": "Exports",
-  "footnote": "All dates are in UTC. These reports are not financial or tax advice.",
+  "footnote": "All dates are in UTC. In the transactions and the year summary, each price is the ICP price at 00:00 UTC on its rate date. For a currency other than USD, the USD exchange rate is final only after 3 days, so the values of a recent day can still change. If a day has no rate, they use the rate of an earlier day, at most 7 days before. The neurons report uses the price of today. These reports are not financial or tax advice.",
   "download": "Download CSV",
+  "nonFinalRates": "The {{currency}} values of the last days can still change. Download the report again after 00:00 UTC on {{date}} at the earliest. In the new file, check the USD/{{currency}} rate date of the last days. If it is earlier than the date of the row, or if this note shows again, try again a few hours later.",
   "yearSummary": {
     "title": "Year summary",
     "subtitle": "Values in {{currency}}, at the rate of each day.",
@@ -15,10 +16,9 @@
     "holdingsOn": "Holdings on {{date}}",
     "withMaturity": "{{icp}} ICP + {{maturity}} maturity",
     "noMaturity": "{{icp}} ICP · no maturity",
-    "receivedSent": "Received · sent",
-    "fees": "ICP · fees {{fees}} ICP",
+    "receivedSent": "Received · sent (ICP)",
+    "fees": "Fees {{fees}} ICP",
     "rewards": "Rewards ({{count}})",
-    "latestFirst": "Latest first",
     "columns": {
       "date": "Date (UTC)",
       "account": "Account",
@@ -93,6 +93,7 @@
       "dissolved": "Dissolved",
       "spawning": "Spawning"
     },
+    "neuronName": "Neuron {{id}}",
     "access": {
       "controller": "Controller",
       "ledgerDevice": "Ledger device",
@@ -105,13 +106,17 @@
       "accountId": "Account ID",
       "neuronId": "Neuron ID",
       "type": "Type",
+      "fromName": "From name",
       "from": "From",
+      "toName": "To name",
       "to": "To",
       "amount": "Amount (ICP)",
       "fee": "Fee (ICP)",
-      "price": "ICP price ({{currency}})",
+      "price": "ICP price at 00:00 UTC ({{currency}})",
       "value": "Value ({{currency}})",
-      "rateDate": "Rate date (UTC)"
+      "rateDate": "Rate date (UTC)",
+      "icpRateDate": "ICP/USD rate date (UTC)",
+      "fiatRateDate": "USD/{{currency}} rate date (UTC)"
     },
     "types": {
       "received": "Received",
@@ -119,6 +124,7 @@
       "stake": "Stake",
       "disburse": "Disburse",
       "selfTransfer": "Self transfer",
+      "ownTransfer": "Transfer between own accounts",
       "reward": "Reward (minted)",
       "burn": "Burn",
       "approve": "Approve",

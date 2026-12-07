@@ -15,6 +15,7 @@ import { useYearSummaryCsvLabels, useYearSummaryLimits } from '../hooks/useRepor
 import { downloadCsv } from '../utils/csv';
 import type { YearSummary } from '../utils/yearSummary';
 import { buildYearSummaryCsv } from '../utils/yearSummaryCsv';
+import { NonFinalRatesNote } from './NonFinalRatesNote';
 import { ReportDownloadButton } from './ReportDownloadButton';
 
 const utcDateFormat = new Intl.DateTimeFormat('en-GB', {
@@ -66,7 +67,10 @@ export const YearSummaryContent = ({ summary, currency, sectionTitleId }: Props)
       fileName: t(($) => $.reports.yearSummary.fileName, { year: period.year }),
       content: buildYearSummaryCsv({ summary, currency, labels: csvLabels }),
     });
-    analytics.event(AnalyticsEvent.ReportDownload, { report: 'yearSummary' });
+    analytics.event(AnalyticsEvent.ReportDownload, {
+      report: 'yearSummary',
+      year: String(period.year),
+    });
   };
 
   return (
@@ -109,16 +113,9 @@ export const YearSummaryContent = ({ summary, currency, sectionTitleId }: Props)
       </div>
 
       <div className="flex flex-col gap-1">
-        <div className="flex items-baseline justify-between">
-          <h3 id={titleId} className="font-sans text-sm font-medium">
-            {t(($) => $.reports.yearSummary.rewards, { count: summary.rewards.length })}
-          </h3>
-          {summary.rewards.length > 0 && (
-            <span className="text-xs text-muted-foreground">
-              {t(($) => $.reports.yearSummary.latestFirst)}
-            </span>
-          )}
-        </div>
+        <h3 id={titleId} className="font-sans text-sm font-medium">
+          {t(($) => $.reports.yearSummary.rewards, { count: summary.rewards.length })}
+        </h3>
         {summary.rewards.length === 0 ? (
           <p className="border-t py-3 text-sm text-muted-foreground">
             {t(($) => $.reports.yearSummary.noRewards)}
@@ -175,6 +172,14 @@ export const YearSummaryContent = ({ summary, currency, sectionTitleId }: Props)
         <p role="status" className="text-sm text-muted-foreground">
           {t(($) => $.reports.yearSummary.incomplete)}
         </p>
+      )}
+
+      {summary.fiatRatesFinalAtMs !== undefined && (
+        <NonFinalRatesNote
+          finalAtMs={summary.fiatRatesFinalAtMs}
+          currency={currency}
+          testId="year-summary-non-final-note"
+        />
       )}
 
       <div className="flex flex-col gap-4 border-t pt-4 md:flex-row md:items-start md:justify-between">

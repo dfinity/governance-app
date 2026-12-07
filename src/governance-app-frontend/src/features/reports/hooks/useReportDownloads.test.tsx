@@ -60,6 +60,7 @@ const reward = mapReportTransaction({
   entity: main,
   transaction: mintTx({ id: 1n, ms: Date.UTC(2026, 5, 1), to: 'main', e8s: 1n }),
   neuronAccountIds: new Set(),
+  ownAccountIds: new Set(['main']),
 });
 
 const runTransactionsReport = async () => {
@@ -94,6 +95,29 @@ describe('useTransactionsReportDownload', () => {
     const [{ content }] = mocks.downloadCsv.mock.calls[0];
     expect(content).toContain(',3.00000000,0.00,2026-06-01\r\n');
     expect(mocks.warningNotification).not.toHaveBeenCalled();
+  });
+
+  it('gives the date when the fiat values of the file are final', async () => {
+    mocks.loadReportTransactions.mockResolvedValue({
+      results: [{ entity: main, transactions: [reward] }],
+      complete: true,
+    });
+    mocks.loadReportRates.mockResolvedValue(() => ({
+      dayMs: Date.UTC(2026, 5, 1),
+      fiatDayMs: Date.UTC(2026, 5, 1),
+      fiatIsFinal: false,
+      icpToFiatE8s: 300_000_000n,
+    }));
+
+    const { result } = renderHook(() => useTransactionsReportDownload(), { wrapper });
+    result.current.mutate({ range: RANGE, period: ReportPeriod.YearToDate });
+
+    await waitFor(() =>
+      expect(result.current.data).toEqual({
+        currency: 'USD',
+        fiatRatesFinalAtMs: Date.UTC(2026, 5, 4),
+      }),
+    );
   });
 
   it('starts no transaction scan and saves no file when the rates fail to load', async () => {
