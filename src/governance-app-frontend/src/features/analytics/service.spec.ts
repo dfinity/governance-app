@@ -154,21 +154,24 @@ describe('analytics service', () => {
 
   it('sends the events from before the first pageview after it, in order', async () => {
     setVisibility('hidden');
+    navigate('/reports');
     const analytics = await loadService();
+    const { origin } = window.location;
 
     analytics.event(AnalyticsEvent.SessionLogout, { source: 'user_menu' });
     analytics.init();
-    analytics.event(AnalyticsEvent.SessionExpired);
+    analytics.event(AnalyticsEvent.SessionExpired, undefined, { url: `${origin}/custom` });
     expect(track).not.toHaveBeenCalled();
 
+    navigate('/');
     setVisibility('visible');
     document.dispatchEvent(new Event('visibilitychange'));
     analytics.event(AnalyticsEvent.NotFound);
 
     expect(track.mock.calls).toEqual([
       ['pageview', {}],
-      ['session_logout', { props: { source: 'user_menu' } }],
-      ['session_expired', { props: undefined }],
+      ['session_logout', { props: { source: 'user_menu' }, url: `${origin}/reports` }],
+      ['session_expired', { props: undefined, url: `${origin}/custom` }],
       ['not_found', { props: undefined }],
     ]);
   });

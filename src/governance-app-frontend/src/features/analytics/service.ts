@@ -103,7 +103,9 @@ class AnalyticsService {
     if (!this.hasSentPageview) {
       // Local builds never initialize the tracker.
       if (PLAUSIBLE_DOMAIN_URL && !IS_LOCAL) {
-        this.pendingEvents.push({ name: event, options: trackOptions });
+        // The page can change before the event goes, for example to sign-in after a session expiry.
+        const url = trackOptions.url ?? window.location.href;
+        this.pendingEvents.push({ name: event, options: { ...trackOptions, url } });
       }
       return;
     }
