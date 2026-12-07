@@ -250,7 +250,7 @@ keeps its voting rewards when the user does not vote. Call `manage_neuron`
   command = opt variant {
     SetFollowing = record {
       topic_following = opt vec {
-        record { topic = opt 4; followees = opt vec { record { id = 789 : nat64 } } };
+        record { topic = opt (4 : int32); followees = opt vec { record { id = 789 : nat64 } } };
       }
     }
   };
