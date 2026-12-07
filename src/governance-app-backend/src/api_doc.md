@@ -269,8 +269,11 @@ keeps its voting rewards when the user does not vote. Call `manage_neuron`
   is not 4 or 14. So an empty list does not always stop the following. To
   stop it, also clear topic 0, and tell the user which topics that changes.
 - A topic has 15 followees or fewer.
-- Each followee must be a public neuron, for example a known neuron, or a
-  neuron that the user controls or is a hotkey of.
+- Each new followee must be a public neuron, for example a known neuron. A
+  private followee is allowed only if it has the same controller as the
+  neuron that changes, or if that controller is a hotkey of the followee. The
+  caller does not count, so a hotkey of the neuron cannot use its own private
+  neurons as followees. One invalid followee makes the whole call fail.
 - Do not set following on topic 1 (neuron management). Followees on topic 1
   vote on the proposals that manage this neuron, and those proposals can
   disburse it or change it.
