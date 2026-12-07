@@ -107,6 +107,16 @@ class AnalyticsService {
     this.properties = { ...this.properties, ...properties };
   }
 
+  /**
+   * Removes properties that `setProperties` added.
+   * @param keys - Properties to remove
+   */
+  removeProperties(keys: string[]): void {
+    this.properties = Object.fromEntries(
+      Object.entries(this.properties).filter(([key]) => !keys.includes(key)),
+    );
+  }
+
   get initialized(): boolean {
     return this.isInitialized;
   }

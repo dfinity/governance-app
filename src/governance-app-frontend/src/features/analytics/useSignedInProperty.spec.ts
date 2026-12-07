@@ -16,6 +16,7 @@ describe('useSignedInProperty', () => {
   beforeEach(() => {
     auth.identity = undefined;
     vi.spyOn(analytics, 'setProperties').mockClear();
+    vi.spyOn(analytics, 'removeProperties').mockClear();
   });
 
   it('follows the session', () => {
@@ -25,5 +26,16 @@ describe('useSignedInProperty', () => {
     auth.identity = {} as Identity;
     hook.rerender();
     expect(analytics.setProperties).toHaveBeenLastCalledWith({ signed_in: 'yes' });
+  });
+
+  it('removes the properties of the session when it ends', () => {
+    auth.identity = {} as Identity;
+    const hook = renderHook(() => useSignedInProperty());
+    expect(analytics.removeProperties).not.toHaveBeenCalled();
+
+    auth.identity = undefined;
+    hook.rerender();
+
+    expect(analytics.removeProperties).toHaveBeenCalledExactlyOnceWith(['has_neurons']);
   });
 });
