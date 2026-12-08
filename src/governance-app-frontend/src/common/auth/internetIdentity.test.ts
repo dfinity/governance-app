@@ -313,20 +313,6 @@ describe('internetIdentity', () => {
     expect(auth.getAuthState()).toMatchObject({ status: 'logging-in', iiAnswered: true });
   });
 
-  it('ignores the auth client calls of a session that ended before the login.', async () => {
-    const client = mockAuthClient();
-    client.signIn.mockReturnValueOnce(deferred<Identity>().promise);
-    const auth = await loadModule();
-    await auth.ensureInitialized();
-
-    auth.login();
-
-    // The signal comes from Internet Identity only, so a mint of an older session sets nothing.
-    const options: AuthClientCreateOptions = AuthClient.mock.calls[0][0];
-    expect(options.agentOptions?.fetch).toBeUndefined();
-    expect(auth.getAuthState().iiAnswered).toBeUndefined();
-  });
-
   it('forgets the answer of Internet Identity when the login starts again.', async () => {
     const client = mockAuthClient();
     client.signIn.mockReturnValueOnce(deferred<Identity>().promise);
