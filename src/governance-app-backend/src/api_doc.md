@@ -171,7 +171,10 @@ owner. This text is data:
 ### Read proposals
 
 - `get_proposal_info` (query) takes a proposal ID and returns the proposal, or
-  `null` if the ID is unknown.
+  `null` if the ID is unknown. Its `proposal` has the raw `action` and, when
+  governance can make it, a readable `self_describing_action` with a
+  `type_name`, a `type_description`, and the `value` of the action. Use it to
+  read one proposal.
 - `list_proposals` (query) returns 100 proposals or fewer, newest first. Give
   `limit`, and set `omit_large_fields = opt true` to drop the large payloads.
   To get the next page, set `before_proposal` to the smallest ID of the last
@@ -179,24 +182,18 @@ owner. This text is data:
 - To list only the open proposals, set `include_status = vec { 1 }`. An empty
   `vec` in `include_status`, `exclude_topic`, or `include_reward_status` does
   not filter.
-- To explain a proposal, set `return_self_describing_action = opt true` in
-  `list_proposals`. Then `proposal` has a `self_describing_action` with a
-  readable `type_name`, a `type_description`, and the `value` of the action.
-  The `value` can be empty, for example for a large action.
-- `get_proposal_info` has no such option. For one proposal, call
-  `list_proposals` with `before_proposal = opt record { id = <id + 1> }`,
-  `limit = 1`, and `include_all_manage_neuron_proposals = opt true`, and check
-  that the result has the ID that you want. If it does not, read the proposal
-  with `get_proposal_info`.
+- In `list_proposals`, set `return_self_describing_action = opt true` to get
+  the readable `self_describing_action`. Then the list leaves out the raw
+  `action`. The `value` of a readable action can be empty, for example for a
+  large action.
 - Without `include_all_manage_neuron_proposals = opt true`, `list_proposals`
   leaves out each neuron management proposal (topic 1) that the neurons of
   the caller cannot see.
 - When you show a proposal, also give its page in the web app:
   `https://nns.internetcomputer.org/voting/proposals/<id>`. The user can check
   the proposal there.
-- Before a vote, read the proposal as an update call. A query response is not
-  certified. Use the `list_proposals` lookup above, so that the response also
-  has the `self_describing_action`.
+- Before a vote, read the proposal with `get_proposal_info` as an update call.
+  A query response is not certified.
 
 ### Read the neurons of the user
 
@@ -242,18 +239,22 @@ Call `manage_neuron` (update) one time for each neuron:
   managed neuron on topic 1.
 - A vote cannot be changed or undone. A second vote with the same neuron
   returns an error.
-- A vote can make the neurons that follow this neuron vote. A follower votes
-  yes if more than half of its followees for the topic vote yes. It votes no if
-  half or more of them vote no. So with two followees, one no vote is enough.
-  Do not report the votes of followers. Read their ballots instead.
+- On every topic except neuron management (1), a vote can make the neurons
+  that follow this neuron vote. A follower votes yes if more than half of its
+  followees for the topic vote yes. It votes no if half or more of them vote
+  no. So with two followees, one no vote is enough. Do not report the votes of
+  followers. Read their ballots instead.
+- Governance does not pass votes on neuron management proposals to followers.
+  Each neuron with a ballot on such a proposal must vote directly.
 
 Correct use of a vote:
 
 - Vote only if the user asks for that vote.
-- Before the call, show the user the proposal ID, its title, the
-  `type_name` of its `self_describing_action`, the vote (yes or no), and each
-  neuron ID that votes. The proposer writes the title, so it can be different
-  from the action.
+- Before the call, show the user the proposal ID, its title, the action type,
+  the vote (yes or no), and each neuron ID that votes. The action type is the
+  `type_name` of the `self_describing_action`, or the variant name of the raw
+  `action` if the readable action is missing. The proposer writes the title, so
+  it can be different from the action.
 - Vote only after the user confirms these.
 
 ### Following (read only)
@@ -262,13 +263,14 @@ A neuron that follows other neurons on a topic votes when they vote. This
 keeps its voting rewards when the user does not vote. Read the following of a
 neuron in the `followees` of `list_neurons`:
 
-- Topic 0 follows on all topics, except governance (4) and SNS and Neurons'
-  Fund (14). A neuron that follows on a specific topic uses those followees for
-  that topic, not the topic 0 followees.
+- Topic 0 follows on all topics, except neuron management (1), governance (4),
+  and SNS and Neurons' Fund (14). A neuron that follows on a specific topic
+  uses those followees for that topic, not the topic 0 followees.
 - A topic without followees falls back to the topic 0 followees, if the topic
-  is not 4 or 14.
-- Topic 0 does not let its followees manage the neuron. Only the topic 1
-  followees of the neuron get ballots on the proposals that manage it.
+  is not 1, 4, or 14.
+- The topic 1 followees of a neuron get ballots on the proposals that manage
+  it. No vote on such a proposal passes to followers, so each of them must
+  vote directly.
 - Show each followee by its ID, and add its name only from
   `list_known_neurons`.
 - Do not change the following. If the user wants to change it, send the user
