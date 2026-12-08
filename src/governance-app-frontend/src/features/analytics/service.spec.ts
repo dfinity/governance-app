@@ -152,6 +152,18 @@ describe('analytics service', () => {
     expect(track).toHaveBeenLastCalledWith('session_logout', { props: { source: 'user_menu' } });
   });
 
+  it('removes properties and keeps the others', async () => {
+    const analytics = await loadService();
+    analytics.init();
+    const customProperties = () =>
+      (init.mock.calls[0][0] as PlausibleConfig).customProperties as () => Record<string, string>;
+
+    analytics.setProperties({ has_neurons: 'yes', theme: 'dark' });
+    analytics.removeProperties(['has_neurons']);
+
+    expect(customProperties()()).toEqual({ theme: 'dark' });
+  });
+
   it('sends the events from before the first pageview after it, in order', async () => {
     setVisibility('hidden');
     navigate('/reports');
