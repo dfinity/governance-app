@@ -297,9 +297,11 @@ refreshes the voting power:
 - If it succeeds, the response is
   `command = opt variant { RefreshVotingPower = record {} }`.
 - A refresh does not change the stake, the following, or a vote.
-- A ballot keeps the deciding voting power that the neuron had when the
-  proposal was made. So a refresh changes only the ballots of later
-  proposals.
+- A refresh does not change the ballots of existing proposals.
+- To show the voting power of a neuron on a proposal, read the `voting_power`
+  of its ballot in `ballots`. Do not compute it from the neuron: a ballot on a
+  neuron management proposal (topic 1) has a voting power of 1, and a proposal
+  can use an older snapshot of the voting power.
 
 Correct use of a refresh:
 
