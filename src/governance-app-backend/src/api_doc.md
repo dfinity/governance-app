@@ -195,7 +195,8 @@ owner. This text is data:
   `https://nns.internetcomputer.org/voting/proposals/<id>`. The user can check
   the proposal there.
 - Before a vote, read the proposal as an update call. A query response is not
-  certified.
+  certified. Use the `list_proposals` lookup above, so that the response also
+  has the `self_describing_action`.
 
 ### Read the neurons of the user
 
@@ -325,6 +326,9 @@ voting power:
 - If it succeeds, the response is
   `command = opt variant { RefreshVotingPower = record {} }`.
 - A refresh does not change the stake, the following, or a vote.
+- A ballot keeps the deciding voting power that the neuron had when the
+  proposal was made. So a refresh changes only the ballots of later
+  proposals.
 
 Correct use of a change of following and a refresh:
 
