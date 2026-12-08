@@ -174,8 +174,13 @@ vote, set the following of a neuron, and refresh its voting power.
   readable `type_name`, a `type_description`, and the `value` of the action.
   The `value` can be empty, for example for a large action.
 - `get_proposal_info` has no such option. For one proposal, call
-  `list_proposals` with `before_proposal = opt record { id = <id + 1> }` and
-  `limit = 1`, and check that the result has the ID that you want.
+  `list_proposals` with `before_proposal = opt record { id = <id + 1> }`,
+  `limit = 1`, and `include_all_manage_neuron_proposals = opt true`, and check
+  that the result has the ID that you want. If it does not, read the proposal
+  with `get_proposal_info`.
+- Without `include_all_manage_neuron_proposals = opt true`, `list_proposals`
+  leaves out each neuron management proposal (topic 1) that the neurons of
+  the caller cannot see.
 - When you show a proposal, also give its page in the web app:
   `https://nns.internetcomputer.org/voting/proposals/<id>`. The user can check
   the proposal there.
