@@ -82,70 +82,63 @@ import type { MonthlyGovernanceSummary } from '../types/executiveSummary';
  * ▲▲▲ END PROMPT ▲▲▲
  */
 
-const OCTOBER_2026: MonthlyGovernanceSummary = {
-  month: 'October',
+const NOVEMBER_2026: MonthlyGovernanceSummary = {
+  month: 'November',
   year: 2026,
 
   outcomes: [
-    { status: 'approved', count: 474 },
-    { status: 'rejected', count: 3 },
-    { status: 'failed', count: 0 },
+    { status: 'approved', count: 425 },
+    { status: 'rejected', count: 1 },
+    { status: 'failed', count: 2 },
   ],
 
   topChanges: [
     {
       icon: 'network',
       title: 'Network operations & infrastructure',
-      description: 'P-256 signing key created and reshared; subnet x4jtx recovered',
+      description: 'Swiss subnet deleted; subnet re2t4 recovered',
       highlights: [
-        { value: 350, label: 'rollouts completed' },
-        { value: 6, label: 'GuestOS versions' },
+        { value: 299, label: 'rollouts completed' },
+        { value: 11, label: 'GuestOS versions' },
         { value: 4, label: 'HostOS versions' },
-        { value: 3, label: 'nodes replaced' },
+        { value: 49, label: 'nodes replaced' },
       ],
     },
     {
       icon: 'protocol',
       title: 'Core protocol & app upgrades',
-      description: 'ckSOL canisters installed; Internet Identity added app notifications',
+      description: 'Subnet splitting enabled; Internet Identity brought notifications to iOS',
       highlights: [
-        { value: 11, label: 'protocol upgrades' },
-        { value: 6, label: 'II upgrades' },
+        { value: 14, label: 'protocol upgrades' },
+        { value: 10, label: 'II upgrades' },
         { value: 1, label: 'NNS Dapp upgrade' },
-        { value: 3, label: 'ckSOL canisters installed' },
       ],
     },
     {
       icon: 'community',
       title: 'Community governance',
-      description: 'Two SNS proposals rejected; Swiss Subnet AG added as a node provider',
+      description: 'Nine Gen1 node providers renewed; Menese Privacy SNS approved',
       highlights: [
-        { value: 2, label: 'SNS proposals rejected' },
-        { value: 1, label: 'node provider added' },
-        { value: 1, label: 'node provider removed' },
+        { value: 1, label: 'motion passed' },
+        { value: 9, label: 'Gen1 providers renewed' },
+        { value: 1, label: 'SNS launch approved' },
       ],
     },
   ],
 
   communityHighlights: [
     {
-      title: 'Create an SNS DAO for the AUCTION platform',
-      outcome: 'rejected',
-      label: 'Rejected',
-    },
-    {
-      title:
-        'Donate the funnAI application to the onicai SNS and seed an ONICAI/ICP liquidity pool',
-      outcome: 'rejected',
-      label: 'Rejected',
-    },
-    {
-      title: 'Add Swiss Subnet AG as a node provider',
+      title: 'Gen1 node provider renewal: providers, node counts and a 24-month term',
       outcome: 'passed',
       label: 'Passed',
     },
     {
-      title: 'Remove Decentralized as a node provider',
+      title: 'Create an SNS DAO for the Menese privacy infrastructure',
+      outcome: 'passed',
+      label: 'Launch Approved',
+    },
+    {
+      title: 'Delete the rented Swiss subnet 3zsyy',
       outcome: 'passed',
       label: 'Passed',
     },
@@ -153,4 +146,4 @@ const OCTOBER_2026: MonthlyGovernanceSummary = {
 };
 
 /** The currently displayed summary — update this reference each month */
-export const currentSummary: MonthlyGovernanceSummary = OCTOBER_2026;
+export const currentSummary: MonthlyGovernanceSummary = NOVEMBER_2026;

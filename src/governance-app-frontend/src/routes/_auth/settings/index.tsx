@@ -4,6 +4,7 @@ import { LogOut } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { AddressBookCard } from '@features/addressBook/components/AddressBookCard';
+import { ReportsSettingsRow } from '@features/reports/components/ReportsSettingsRow';
 import { AccountIdCard } from '@features/userAccount/components/AccountIdCard';
 import { AdvancedFeaturesCard } from '@features/userAccount/components/AdvancedFeaturesCard';
 import { CommandPaletteCard } from '@features/userAccount/components/CommandPaletteCard';
@@ -34,12 +35,15 @@ import i18n from '@/i18n/config';
 
 type SettingsSearchParams = {
   openAddressBook?: boolean;
+  addLedgerDevice?: boolean;
 };
+
+const isTrue = (value: unknown) => (value === 'true' || value === true ? true : undefined);
 
 export const Route = createFileRoute('/_auth/settings/')({
   validateSearch: (search: Record<string, unknown>): SettingsSearchParams => ({
-    openAddressBook:
-      search.openAddressBook === 'true' || search.openAddressBook === true ? true : undefined,
+    openAddressBook: isTrue(search.openAddressBook),
+    addLedgerDevice: isTrue(search.addLedgerDevice),
   }),
   component: Settings,
   pendingComponent: SettingsSkeleton,
@@ -60,13 +64,17 @@ function Settings() {
   const { t } = useTranslation();
   const timeLeft = useSessionTimeLeft();
   const navigate = useNavigate({ from: Route.fullPath });
-  const { openAddressBook } = Route.useSearch();
+  const { openAddressBook, addLedgerDevice } = Route.useSearch();
   const logout = useLogout('settings');
   const { features } = useAdvancedFeatures();
   const showLedgerDevices = features.ledgerDevice && isWebHidSupported();
 
   const handleAddressBookOpenChange = (open: boolean) => {
     navigate({ search: open ? { openAddressBook: true } : {}, replace: true });
+  };
+
+  const handleAddLedgerDeviceOpenChange = (open: boolean) => {
+    navigate({ search: open ? { addLedgerDevice: true } : {}, replace: true });
   };
 
   if (isNullish(identity)) return null;
@@ -98,7 +106,10 @@ function Settings() {
             </div>
             {showLedgerDevices && (
               <div className="px-6 py-5">
-                <LedgerDevicesCard />
+                <LedgerDevicesCard
+                  isAddOpen={!!addLedgerDevice}
+                  onAddOpenChange={handleAddLedgerDeviceOpenChange}
+                />
               </div>
             )}
           </div>
@@ -115,6 +126,17 @@ function Settings() {
               isOpen={!!openAddressBook}
               onOpenChange={handleAddressBookOpenChange}
             />
+          </div>
+        </Card>
+      </section>
+
+      <section className="flex flex-col gap-4">
+        <div className="space-y-2">
+          <h2 className="text-2xl font-normal">{t(($) => $.reports.title)}</h2>
+        </div>
+        <Card className="overflow-hidden p-0">
+          <div className="px-6 py-5">
+            <ReportsSettingsRow />
           </div>
         </Card>
       </section>

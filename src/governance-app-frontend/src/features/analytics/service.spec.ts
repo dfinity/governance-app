@@ -152,6 +152,42 @@ describe('analytics service', () => {
     expect(track).toHaveBeenLastCalledWith('session_logout', { props: { source: 'user_menu' } });
   });
 
+  it('removes properties and keeps the others', async () => {
+    const analytics = await loadService();
+    analytics.init();
+    const customProperties = () =>
+      (init.mock.calls[0][0] as PlausibleConfig).customProperties as () => Record<string, string>;
+
+    analytics.setProperties({ has_neurons: 'yes', theme: 'dark' });
+    analytics.removeProperties(['has_neurons']);
+
+    expect(customProperties()()).toEqual({ theme: 'dark' });
+  });
+
+  it('sends the events from before the first pageview after it, in order', async () => {
+    setVisibility('hidden');
+    navigate('/reports');
+    const analytics = await loadService();
+    const { origin } = window.location;
+
+    analytics.event(AnalyticsEvent.SessionLogout, { source: 'user_menu' });
+    analytics.init();
+    analytics.event(AnalyticsEvent.SessionExpired, undefined, { url: `${origin}/custom` });
+    expect(track).not.toHaveBeenCalled();
+
+    navigate('/');
+    setVisibility('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    analytics.event(AnalyticsEvent.NotFound);
+
+    expect(track.mock.calls).toEqual([
+      ['pageview', {}],
+      ['session_logout', { props: { source: 'user_menu' }, url: `${origin}/reports` }],
+      ['session_expired', { props: undefined, url: `${origin}/custom` }],
+      ['not_found', { props: undefined }],
+    ]);
+  });
+
   it('does not throw if the tracker throws', async () => {
     track.mockImplementation(() => {
       throw new Error('blocked');
@@ -313,6 +349,18 @@ describe('analytics service', () => {
       expect(transformRequest({ ...event, r: sameSite })?.r).toBeNull();
       expect(transformRequest({ ...page, r: external })?.r).toBe(external);
       expect(transformRequest({ ...event, r: external })?.r).toBe(external);
+    });
+
+    it('adds the redirect target to every event on the login page', async () => {
+      const analytics = await loadService();
+      analytics.init();
+      const u = 'https://nns.internetcomputer.org/?redirect=%2Fvoting%2Fproposals%2F7';
+
+      for (const name of ['pageview', 'login_success', 'Outbound Link: Click']) {
+        const result = transformRequest(payload(name, u));
+        expect(result?.u).toBe('https://nns.internetcomputer.org/');
+        expect(result?.p).toEqual({ redirect_target: '/voting/proposals/:id' });
+      }
     });
 
     it('groups the proposal pages', async () => {

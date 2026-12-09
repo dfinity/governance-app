@@ -13,6 +13,10 @@ vi.mock('@common/canisters', () => ({
   getNnsDappActor: () => Promise.resolve({ get_account: mocks.getAccount }),
 }));
 
+// Mirrors `queryClientConfig`. Without a staleTime, each fetch refetches, invalidated or not.
+const testQueryClient = () =>
+  new QueryClient({ defaultOptions: { queries: { staleTime: 1000 * 60 * 5 } } });
+
 const OLD_DEVICE = 'aaaaa-aa';
 const NEW_DEVICE = '2vxsx-fae';
 
@@ -32,17 +36,28 @@ describe('fetchRegisteredDevicePrincipals', () => {
   it('returns the principals of the registered devices', async () => {
     mocks.getAccount.mockResolvedValue(account([OLD_DEVICE]));
 
-    await expect(fetchRegisteredDevicePrincipals(new QueryClient())).resolves.toEqual([OLD_DEVICE]);
+    await expect(fetchRegisteredDevicePrincipals(testQueryClient())).resolves.toEqual([OLD_DEVICE]);
   });
 
   it('returns no principal when NNS dapp has no account', async () => {
     mocks.getAccount.mockResolvedValue({ AccountNotFound: null });
 
-    await expect(fetchRegisteredDevicePrincipals(new QueryClient())).resolves.toEqual([]);
+    await expect(fetchRegisteredDevicePrincipals(testQueryClient())).resolves.toEqual([]);
+  });
+
+  it('reads a fresh device list from the cache', async () => {
+    const queryClient = testQueryClient();
+    mocks.getAccount.mockResolvedValue(account([OLD_DEVICE]));
+    await fetchRegisteredDevicePrincipals(queryClient);
+
+    mocks.getAccount.mockResolvedValue(account([OLD_DEVICE, NEW_DEVICE]));
+
+    await expect(fetchRegisteredDevicePrincipals(queryClient)).resolves.toEqual([OLD_DEVICE]);
+    expect(mocks.getAccount).toHaveBeenCalledTimes(1);
   });
 
   it('refreshes an invalidated device list', async () => {
-    const queryClient = new QueryClient();
+    const queryClient = testQueryClient();
     mocks.getAccount.mockResolvedValue(account([OLD_DEVICE]));
     await fetchRegisteredDevicePrincipals(queryClient);
 

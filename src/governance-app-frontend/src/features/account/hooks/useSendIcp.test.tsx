@@ -146,6 +146,45 @@ describe('useSendIcp', () => {
     });
   });
 
+  it('keeps the createdAt of an uncertain transfer when an older transfer of a closed dialog settles', async () => {
+    const { result } = renderSendIcp();
+    const send = () =>
+      result.current.mutateAsync({
+        toAccount: ICP_ADDRESS,
+        amount: '1',
+        analytics: analyticsParams,
+      });
+
+    // Transfer A waits for the ledger.
+    const transferA = deferred<bigint>();
+    mocks.iiLedger.transfer.mockReturnValueOnce(transferA.promise);
+    let runA!: Promise<unknown>;
+    act(() => {
+      runA = send();
+    });
+    await flush();
+    expect(mocks.iiLedger.transfer).toHaveBeenCalledOnce();
+
+    // The dialog closes and opens again. Transfer B ends with an uncertain network error.
+    act(() => result.current.resetCreatedAt());
+    mocks.iiLedger.transfer.mockRejectedValueOnce(new Error('Network error'));
+    await act(async () => {
+      await expect(send()).rejects.toThrow('Network error');
+    });
+
+    // Transfer A settles, then the user retries transfer B.
+    await act(async () => {
+      transferA.resolve(1n);
+      await runA;
+    });
+    await act(() => send());
+
+    const createdAts = mocks.iiLedger.transfer.mock.calls.map(([args]) => args.createdAt);
+    expect(createdAts).toHaveLength(3);
+    expect(createdAts[0]).not.toBe(createdAts[1]);
+    expect(createdAts[2]).toBe(createdAts[1]);
+  });
+
   it('sends to an ICRC-1 account with the session', async () => {
     const { result } = renderSendIcp();
 
@@ -203,7 +242,6 @@ describe('useSendIcp', () => {
   });
 
   it('keeps the createdAt of a cancelled device transfer for the retry', async () => {
-    mocks.runApprovedDeviceCall.mockRejectedValueOnce(new DeviceActionCancelledError());
     const { result } = renderSendIcp();
     const params = {
       toAccount: ICP_ADDRESS,
@@ -212,9 +250,7 @@ describe('useSendIcp', () => {
       analytics: analyticsParams,
     };
 
-    await expect(act(() => result.current.mutateAsync(params))).rejects.toBeInstanceOf(
-      DeviceActionCancelledError,
-    );
+    await cancelledAttempt(() => result.current.mutateAsync(params));
     expect(mocks.analyticsEvent).toHaveBeenCalledWith('ledger_device_send_error', {
       variant: 'advanced',
       address_book: 'no',
@@ -226,9 +262,10 @@ describe('useSendIcp', () => {
     await act(() => result.current.mutateAsync(params));
 
     const createdAts = mocks.deviceLedger.transfer.mock.calls.map(([args]) => args.createdAt);
-    expect(createdAts).toHaveLength(2);
+    expect(createdAts).toHaveLength(3);
     // The retry reuses the createdAt of the cancelled attempt; a success starts a new one.
-    expect(createdAts[0]).not.toBe(createdAts[1]);
+    expect(createdAts[1]).toBe(createdAts[0]);
+    expect(createdAts[2]).not.toBe(createdAts[0]);
   });
 
   it('counts a duplicate device transfer as the done payment, with no new createdAt', async () => {

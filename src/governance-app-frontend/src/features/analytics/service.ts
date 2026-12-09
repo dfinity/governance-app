@@ -7,6 +7,7 @@ import { IS_LOCAL } from '@constants/extra';
 import { AnalyticsEvent } from './events';
 import {
   addCampaignParams,
+  addRedirectTarget,
   getCampaignParams,
   groupProposalPages,
   removeUrlParams,
@@ -14,6 +15,10 @@ import {
 
 class AnalyticsService {
   private isInitialized = false;
+  private hasSentPageview = false;
+  // Events from before the first pageview: from an effect of a child of the layout that starts
+  // the tracker, or from a page that loads in a background tab.
+  private pendingEvents: { name: string; options: PlausibleEventOptions }[] = [];
   private properties: Record<string, string> = {};
   // Read when the module loads, before a router redirect can drop the query.
   private landingCampaign = getCampaignParams(window.location.search);
@@ -77,6 +82,8 @@ class AnalyticsService {
     this.lastPageviewPath = window.location.pathname;
 
     this.track('pageview');
+    this.hasSentPageview = true;
+    for (const { name, options } of this.pendingEvents.splice(0)) this.track(name, options);
     // After the pageview, so that a web vital never opens a visit.
     this.startWebVitals();
   }
@@ -92,10 +99,18 @@ class AnalyticsService {
     props?: Record<string, string>,
     options?: Omit<PlausibleEventOptions, 'props'>,
   ): void {
-    // Local builds never initialize the tracker.
-    if (!this.isInitialized) return;
+    const trackOptions = { props, ...options };
+    if (!this.hasSentPageview) {
+      // Local builds never initialize the tracker.
+      if (PLAUSIBLE_DOMAIN_URL && !IS_LOCAL) {
+        // The page can change before the event goes, for example to sign-in after a session expiry.
+        const url = trackOptions.url ?? window.location.href;
+        this.pendingEvents.push({ name: event, options: { ...trackOptions, url } });
+      }
+      return;
+    }
 
-    this.track(event as string, { props, ...options });
+    this.track(event as string, trackOptions);
   }
 
   /**
@@ -104,6 +119,16 @@ class AnalyticsService {
    */
   setProperties(properties: Record<string, string>): void {
     this.properties = { ...this.properties, ...properties };
+  }
+
+  /**
+   * Removes properties that `setProperties` added.
+   * @param keys - Properties to remove
+   */
+  removeProperties(keys: string[]): void {
+    this.properties = Object.fromEntries(
+      Object.entries(this.properties).filter(([key]) => !keys.includes(key)),
+    );
   }
 
   get initialized(): boolean {
@@ -145,7 +170,8 @@ class AnalyticsService {
 
     // The tracker sends `engagement` without this hook, but with the URL and the properties
     // that this hook returned for the last pageview.
-    const cleanPayload = groupProposalPages(removeUrlParams(payload));
+    // Before `removeUrlParams`, which drops the `redirect` query.
+    const cleanPayload = groupProposalPages(removeUrlParams(addRedirectTarget(payload)));
     if (cleanPayload.n !== 'pageview') return cleanPayload;
 
     // The first pageview of a visit sets its source.
