@@ -118,6 +118,7 @@ const flush = () =>
 describe('useIncreaseStake', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    pendingTopUps.clear();
     clearDeviceApprovals();
     mocks.getIcpLedgerCanister.mockResolvedValue(mocks.deviceLedger);
     mocks.getAnonymousNnsGovernanceCanister.mockResolvedValue(mocks.anonymousGovernance);

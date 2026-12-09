@@ -500,12 +500,27 @@ describe('useCreateNeuron', () => {
 
   it('claims a recorded transfer inside the device queue, after a transfer the device may still sign', async () => {
     mocks.readPendingDeviceStake.mockReturnValue({ memo: '77', amount: '25' });
-    mocks.anonymousGovernance.claimOrRefreshNeuronFromAccount.mockResolvedValueOnce(99n);
+    const queueSlots: string[] = [];
+    mocks.runOnDevice.mockImplementation(
+      async (principal: string, call: () => Promise<unknown>) => {
+        queueSlots.push(principal);
+        try {
+          return await call();
+        } finally {
+          queueSlots.pop();
+        }
+      },
+    );
+    let claimSlot: string | undefined;
+    mocks.anonymousGovernance.claimOrRefreshNeuronFromAccount.mockImplementationOnce(async () => {
+      claimSlot = queueSlots.at(-1);
+      return 99n;
+    });
     const { result } = renderCreateNeuron({ signer: DEVICE_SIGNER });
 
     await act(() => result.current.mutateAsync());
 
-    expect(mocks.runOnDevice.mock.calls[0][0]).toBe(DEVICE_PRINCIPAL);
+    expect(claimSlot).toBe(DEVICE_PRINCIPAL);
     expect(mocks.runApprovedDeviceCall).not.toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),
