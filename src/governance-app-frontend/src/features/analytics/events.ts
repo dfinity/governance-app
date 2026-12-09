@@ -85,6 +85,7 @@ export enum AnalyticsEvent {
   LedgerDeviceSendError = 'ledger_device_send_error',
 
   // Session
+  LoginStart = 'login_start',
   LoginSuccess = 'login_success',
   LoginError = 'login_error',
   SessionLogout = 'session_logout',
@@ -93,11 +94,23 @@ export enum AnalyticsEvent {
   // Navigation and tools
   CommandPaletteOpen = 'command_palette_open',
   CommandPaletteSelect = 'command_palette_select',
+  CommandPaletteNoResult = 'command_palette_no_result',
   ShortcutUsed = 'shortcut_used',
   NotFound = 'not_found',
 
+  // New feature modal
+  NewFeatureModalOpen = 'new_feature_modal_open',
+  NewFeatureModalClose = 'new_feature_modal_close',
+
   // Preferences
   ForecastPeriodChange = 'forecast_period_change',
+
+  // Reports
+  ReportDownload = 'report_download',
+  ReportDownloadError = 'report_download_error',
+  ReportView = 'report_view',
+  ReportViewError = 'report_view_error',
+  ReportNonFinalNote = 'report_non_final_note',
 
   // Performance
   WebVital = 'web_vital',

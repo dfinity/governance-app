@@ -16,11 +16,14 @@ import devActionsModal from './en/modals/devActions.json';
 import disburseModal from './en/modals/disburse.json';
 import maturityModal from './en/modals/maturity.json';
 import neuronDetailModal from './en/modals/neuronDetail.json';
+import newFeatureModal from './en/modals/newFeature.json';
 import stakeWizardModal from './en/modals/stakeWizard.json';
 import stakingRatioModal from './en/modals/stakingRatio.json';
 import welcomeModal from './en/modals/welcome.json';
 import neuron from './en/neuron.json';
 import proposal from './en/proposal.json';
+import reader from './en/reader.json';
+import reports from './en/reports.json';
 import userAccount from './en/userAccount.json';
 import voting from './en/voting.json';
 
@@ -47,10 +50,13 @@ export const resources = {
       commandPalette,
       userAccount,
       welcomeModal,
+      newFeatureModal,
       knownNeurons,
       depositModal,
       disburseModal,
       login,
+      reader,
+      reports,
     },
   },
 };
@@ -65,7 +71,6 @@ i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false }, // Done by React.
   returnNull: false,
   returnObjects: true,
-  showSupportNotice: false,
 });
 
 export default i18n;

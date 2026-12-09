@@ -1,4 +1,9 @@
-import { AuthClient, SupersededError } from '@icp-sdk/auth/client';
+import {
+  AuthClient,
+  MemoryCredentialStorage,
+  MemoryStateStorage,
+  SupersededError,
+} from '@icp-sdk/auth/client';
 import type { Identity } from '@icp-sdk/core/agent';
 import { nonNullish } from '@dfinity/utils';
 
@@ -9,8 +14,12 @@ import {
   IS_LOCAL,
   NETWORK,
 } from '@constants/extra';
+import { errorNotification } from '@utils/notification';
 import { reloadPage } from '@utils/page';
+import { canUseLocalStorage } from '@utils/storage';
 import { getAnonymousAgent } from '@common/canisters/agents';
+
+import i18n from '@/i18n/config';
 
 /**
  * The Internet Identity session, kept outside React so route guards and loaders can read it
@@ -65,6 +74,8 @@ let expiryTimeout: ReturnType<typeof setTimeout> | undefined;
 let sessionExpiresAtMs: number | undefined;
 // Set when a logout ends the session, for the route guard that runs on that change.
 let logoutRedirectPending = false;
+// Set only by a logout in this tab, not by a logout that another tab made.
+let logoutInThisTab = false;
 // A session that ended in this tab while the auth client can still hold it: a logout that failed,
 // or the last seconds before the expiry.
 let endedSessionExpiresAtMs: number | undefined;
@@ -96,6 +107,14 @@ const onIiMessage = ({ origin, source, data }: MessageEvent) => {
 const createAuthClient = (): AuthClient =>
   new AuthClient({
     identityProvider: { authorizeUrl: II_AUTHORIZE_URL, canisterId: II_BACKEND_CANISTER_ID },
+    // The client reads its session record from `localStorage` as it is created, and starts a
+    // credential restore from IndexedDB. A browser that denies the site data denies both, so the
+    // client keeps them in memory and the page loads with no session. A login cannot store its
+    // credential either, so `login` refuses it.
+    ...(!canUseLocalStorage() && {
+      stateStorage: new MemoryStateStorage(),
+      credentialStorage: new MemoryCredentialStorage(),
+    }),
     // For the calls that mint the delegations. A local replica needs its root key.
     agentOptions: { host: NETWORK, shouldFetchRootKey: IS_LOCAL },
     ...(nonNullish(II_DERIVATION_ORIGIN) && { derivationOrigin: II_DERIVATION_ORIGIN }),
@@ -172,6 +191,7 @@ const authenticate = (identity: Identity, expiresAtMs: number) => {
   clearTimeout(expiryTimeout);
   sessionExpiresAtMs = expiresAtMs;
   logoutRedirectPending = false;
+  logoutInThisTab = false;
   setState({ status: 'authenticated', identity });
 
   void icTimeDiffMs().then((timeDiffMs) => {
@@ -410,10 +430,18 @@ export const hasStoredSession = (): boolean => {
  * Whether the route guard runs for a logout, which needs no notice. It answers `true` once.
  * `useSessionChange` drops a logout that no guard consumed, once the guards ran.
  */
-export const consumeLogoutRedirect = (): boolean => {
+export const consumeLogoutRedirect = (): boolean => consumeLogout() !== undefined;
+
+/**
+ * Like `consumeLogoutRedirect`, and also tells a logout in this tab from a logout in another tab.
+ */
+export const consumeLogout = (): 'this-tab' | 'other-tab' | undefined => {
   const pending = logoutRedirectPending;
+  const inThisTab = logoutInThisTab;
   logoutRedirectPending = false;
-  return pending;
+  logoutInThisTab = false;
+  if (!pending) return undefined;
+  return inThisTab ? 'this-tab' : 'other-tab';
 };
 
 /** Also starts reading the stored session, so any subscriber gets it without a route guard. */
@@ -453,6 +481,14 @@ const signIn = (client: AuthClient) => {
 export const login = () => {
   const client = authClient;
   if (!client) return;
+
+  if (!canUseLocalStorage()) {
+    errorNotification({
+      title: i18n.t(($) => $.login.storageDenied.title),
+      description: i18n.t(($) => $.login.storageDenied.description),
+    });
+    return;
+  }
 
   if (state.status === 'logging-in') {
     // The read after the first sign-in can still wait.
@@ -497,6 +533,7 @@ export const logout = () => {
   supersedeReads();
   clearTimeout(expiryTimeout);
   logoutRedirectPending = true;
+  logoutInThisTab = true;
   setState({ status: 'logging-out', sessionEnd: 'logout' });
   void endSession(client, expiresAtMs);
 };
