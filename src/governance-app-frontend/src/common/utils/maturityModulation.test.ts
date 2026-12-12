@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   formatMaturityModulation,
-  formatMaturityModulationRate,
+  formatMaturityModulationExample,
   maturityModulationRate,
 } from './maturityModulation';
 
@@ -19,7 +19,9 @@ describe('maturityModulation', () => {
     expect(formatMaturityModulation(0)).toBe('0.00%');
   });
 
-  it('formats the rate with four decimals', () => {
-    expect(formatMaturityModulationRate(-195)).toBe('0.9805');
+  it('formats the ICP for 100 maturity with two decimals', () => {
+    expect(formatMaturityModulationExample(-872)).toBe('91.28');
+    expect(formatMaturityModulationExample(0)).toBe('100.00');
+    expect(formatMaturityModulationExample(200)).toBe('102.00');
   });
 });

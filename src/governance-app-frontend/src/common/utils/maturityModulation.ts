@@ -10,5 +10,6 @@ export const maturityModulationRate = (permyriad: number): number =>
 export const formatMaturityModulation = (permyriad: number): string =>
   `${permyriad > 0 ? '+' : ''}${formatPercentage(permyriad / PERMYRIAD_PER_UNIT).replace('-', '−')}`;
 
-export const formatMaturityModulationRate = (permyriad: number): string =>
-  formatNumber(maturityModulationRate(permyriad), { minFraction: 4, maxFraction: 4 });
+/** ICP that 100 maturity converts to, with two decimals, for example "91.28". */
+export const formatMaturityModulationExample = (permyriad: number): string =>
+  formatNumber(100 * maturityModulationRate(permyriad));
