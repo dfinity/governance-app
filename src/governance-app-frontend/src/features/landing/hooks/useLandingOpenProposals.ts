@@ -9,12 +9,13 @@ export const useLandingOpenProposals = () => {
   const proposalsQuery = useGovernanceProposals(allOpenProposalsRequest());
   const nonConstructiveQuery = useNonConstructiveProposalIds();
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = proposalsQuery;
-
   // A page holds 100 proposals. Load all the pages, so that the count is the full count. After a
   // failed page, stop: a reload starts again.
+  const hasPagesToLoad = Boolean(hasNextPage) && !isFetchNextPageError;
+
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) fetchNextPage();
-  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
+    if (hasPagesToLoad && !isFetchingNextPage) fetchNextPage();
+  }, [hasPagesToLoad, isFetchingNextPage, fetchNextPage]);
 
   const nonConstructive = nonConstructiveQuery.data?.response;
   const hiddenIds = new Set(
@@ -26,9 +27,9 @@ export const useLandingOpenProposals = () => {
 
   return {
     proposals,
-    // The list waits for the spam filter, so that a marked proposal never shows. If the filter
-    // fails, the list shows all proposals.
-    isLoading: proposalsQuery.isPending || nonConstructiveQuery.isPending,
+    // The list waits for the spam filter, so that a marked proposal never shows, and for all the
+    // pages, so that the count does not change. If the filter fails, the list shows all proposals.
+    isLoading: proposalsQuery.isPending || nonConstructiveQuery.isPending || hasPagesToLoad,
     isError: proposalsQuery.isError,
   };
 };

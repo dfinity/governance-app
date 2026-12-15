@@ -155,14 +155,19 @@ describe('LandingProposals', () => {
     ]);
   });
 
-  it('loads every page and counts the proposals of all pages', () => {
+  it('loads every page before it counts the proposals of all pages', () => {
     mocks.proposals = [proposal(12n, Topic.Governance)];
-    mocks.nextPage = [proposal(11n, Topic.Governance)];
     mocks.hasNextPage = true;
 
-    renderSection();
+    const { rerender } = renderSection();
 
     expect(mocks.fetchNextPage).toHaveBeenCalled();
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Proposals open for voting');
+
+    mocks.nextPage = [proposal(11n, Topic.Governance)];
+    mocks.hasNextPage = false;
+    rerender(<LandingProposals stats={<p>stats</p>} />);
+
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(
       '2 proposals are open for voting',
     );
