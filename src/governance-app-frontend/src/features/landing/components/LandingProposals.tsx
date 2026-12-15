@@ -3,6 +3,7 @@ import { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Skeleton } from '@components/Skeleton';
+import { SkeletonScreen } from '@components/skeletons/SkeletonScreen';
 import { cn } from '@utils/shadcn';
 
 import { useLandingOpenProposals } from '../hooks/useLandingOpenProposals';
@@ -66,11 +67,11 @@ export const LandingProposals = ({ stats }: { stats: ReactNode }) => {
         </div>
 
         {isLoading && (
-          <div className="grid gap-4 border-t border-border pt-7" aria-hidden={true}>
+          <SkeletonScreen className="grid gap-4 border-t border-border pt-7">
             <Skeleton className="h-6 w-3/4" />
             <Skeleton className="h-6 w-2/3" />
             <Skeleton className="h-6 w-3/4" />
-          </div>
+          </SkeletonScreen>
         )}
 
         {isError && (

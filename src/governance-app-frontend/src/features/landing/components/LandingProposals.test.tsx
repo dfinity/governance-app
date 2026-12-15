@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   proposals: [] as ProposalInfo[],
   nextPage: [] as ProposalInfo[],
   hasNextPage: false,
+  isFetchNextPageError: false,
   fetchNextPage: vi.fn(),
   isPending: false,
   isError: false,
@@ -53,6 +54,7 @@ vi.mock('@hooks/governance', () => ({
     },
     hasNextPage: mocks.hasNextPage,
     isFetchingNextPage: false,
+    isFetchNextPageError: mocks.isFetchNextPageError,
     fetchNextPage: mocks.fetchNextPage,
     isPending: mocks.isPending,
     isError: mocks.isError,
@@ -92,6 +94,7 @@ describe('LandingProposals', () => {
     mocks.proposals = [];
     mocks.nextPage = [];
     mocks.hasNextPage = false;
+    mocks.isFetchNextPageError = false;
     mocks.fetchNextPage.mockClear();
     mocks.isPending = false;
     mocks.isError = false;
@@ -165,6 +168,16 @@ describe('LandingProposals', () => {
     );
   });
 
+  it('stops loading pages after a page fails', () => {
+    mocks.proposals = [proposal(12n, Topic.Governance)];
+    mocks.hasNextPage = true;
+    mocks.isFetchNextPageError = true;
+
+    renderSection();
+
+    expect(mocks.fetchNextPage).not.toHaveBeenCalled();
+  });
+
   it('opens the proposal page and tracks the click', () => {
     mocks.proposals = [proposal(12n, Topic.Governance)];
 
@@ -192,5 +205,6 @@ describe('LandingProposals', () => {
 
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Proposals open for voting');
     expect(screen.queryAllByRole('link')).toHaveLength(0);
+    expect(screen.getByRole('status')).toBeTruthy();
   });
 });

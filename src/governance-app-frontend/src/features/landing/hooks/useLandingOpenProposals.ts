@@ -8,12 +8,13 @@ import { allOpenProposalsRequest } from '@common/queries/governance';
 export const useLandingOpenProposals = () => {
   const proposalsQuery = useGovernanceProposals(allOpenProposalsRequest());
   const nonConstructiveQuery = useNonConstructiveProposalIds();
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = proposalsQuery;
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = proposalsQuery;
 
-  // A page holds 100 proposals. Load all the pages, so that the count is the full count.
+  // A page holds 100 proposals. Load all the pages, so that the count is the full count. After a
+  // failed page, stop: a reload starts again.
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage) fetchNextPage();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
 
   const nonConstructive = nonConstructiveQuery.data?.response;
   const hiddenIds = new Set(
