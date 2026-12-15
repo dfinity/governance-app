@@ -390,12 +390,25 @@
     animation-delay: 200ms;
   }
 
+  /* The vote track of a landing proposal fills from the left one time. */
+  @keyframes landing-track-fill {
+    from {
+      transform: scaleX(0);
+    }
+  }
+
+  .landing-track-fill {
+    transform-origin: left;
+    animation: landing-track-fill 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) 0.2s both;
+  }
+
   .animate-delay-400 {
     animation-delay: 400ms;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .animate-fade-up {
+    .animate-fade-up,
+    .landing-track-fill {
       animation: none;
     }
   }

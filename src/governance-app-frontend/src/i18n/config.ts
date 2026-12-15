@@ -9,6 +9,7 @@ import common from './en/common.json';
 import errors from './en/errors.json';
 import home from './en/home.json';
 import knownNeurons from './en/knownNeurons.json';
+import landing from './en/landing.json';
 import login from './en/login.json';
 import apyOptimizationModal from './en/modals/apyOptimization.json';
 import depositModal from './en/modals/deposit.json';
@@ -54,6 +55,7 @@ export const resources = {
       knownNeurons,
       depositModal,
       disburseModal,
+      landing,
       login,
       reader,
       reports,

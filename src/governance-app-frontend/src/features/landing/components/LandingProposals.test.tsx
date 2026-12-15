@@ -1,0 +1,172 @@
+import '@/i18n/config';
+
+import type { ProposalInfo } from '@icp-sdk/canisters/nns';
+import { ProposalStatus, Topic } from '@icp-sdk/canisters/nns';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { type ReactNode } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { AnalyticsEvent } from '@features/analytics/events';
+
+import { LandingProposals } from './LandingProposals';
+
+const mocks = vi.hoisted(() => ({
+  proposals: [] as ProposalInfo[],
+  isPending: false,
+  isError: false,
+  nonConstructive: { abusive: [] as bigint[], non_actionable: [] as bigint[] },
+  analyticsEvent: vi.fn(),
+}));
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({
+    children,
+    params,
+    onClick,
+    className,
+  }: {
+    children: ReactNode;
+    params: { id: bigint };
+    onClick: () => void;
+    className: string;
+  }) => (
+    <a
+      href={`/voting/proposals/${params.id}`}
+      className={className}
+      onClick={(event) => {
+        event.preventDefault();
+        onClick();
+      }}
+    >
+      {children}
+    </a>
+  ),
+}));
+
+vi.mock('@hooks/governance', () => ({
+  useGovernanceProposals: () => ({
+    data: { pages: [{ response: { proposals: mocks.proposals } }] },
+    isPending: mocks.isPending,
+    isError: mocks.isError,
+  }),
+}));
+
+vi.mock('@hooks/spamFilter', () => ({
+  useNonConstructiveProposalIds: () => ({
+    data: { response: mocks.nonConstructive },
+    isPending: false,
+  }),
+}));
+
+vi.mock('@features/analytics/service', () => ({ analytics: { event: mocks.analyticsEvent } }));
+
+const NOW_SECONDS = 1_765_000_000n;
+
+const proposal = (id: bigint, topic: Topic): ProposalInfo =>
+  ({
+    id,
+    topic,
+    proposer: 27n,
+    status: ProposalStatus.Open,
+    proposalTimestampSeconds: NOW_SECONDS - 3_600n,
+    deadlineTimestampSeconds: NOW_SECONDS + 3_600n,
+    latestTally: { yes: 10n, no: 1n, total: 100n, timestampSeconds: NOW_SECONDS },
+    proposal: { title: `Proposal ${id}` },
+  }) as unknown as ProposalInfo;
+
+const renderSection = () => render(<LandingProposals stats={<p>stats</p>} />);
+
+const topicHeadings = () =>
+  screen.getAllByRole('heading', { level: 3 }).map(({ textContent }) => textContent);
+
+describe('LandingProposals', () => {
+  beforeEach(() => {
+    mocks.proposals = [];
+    mocks.isPending = false;
+    mocks.isError = false;
+    mocks.nonConstructive = { abusive: [], non_actionable: [] };
+    mocks.analyticsEvent.mockClear();
+  });
+
+  it('groups 6 or more proposals by topic, in the order of the newest proposal', () => {
+    mocks.proposals = [
+      proposal(16n, Topic.SubnetManagement),
+      proposal(15n, Topic.Governance),
+      proposal(14n, Topic.SubnetManagement),
+      proposal(13n, Topic.SubnetManagement),
+      proposal(12n, Topic.Governance),
+      proposal(11n, Topic.ExchangeRate),
+    ];
+
+    renderSection();
+
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(
+      '6 proposals are open for voting',
+    );
+    expect(topicHeadings()).toEqual(['Subnet Management', 'Governance', 'Exchange Rate']);
+    expect(screen.getAllByText(/^\d+ proposals?$/).map(({ textContent }) => textContent)).toEqual([
+      '3 proposals',
+      '2 proposals',
+      '1 proposal',
+    ]);
+  });
+
+  it('shows fewer than 6 proposals as rows, each with its topic and no count', () => {
+    mocks.proposals = [proposal(12n, Topic.Governance), proposal(11n, Topic.Governance)];
+
+    renderSection();
+
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(
+      '2 proposals are open for voting',
+    );
+    expect(topicHeadings()).toEqual(['Governance', 'Governance']);
+    expect(screen.queryByText(/^\d+ proposals?$/)).toBeNull();
+  });
+
+  it('hides the proposals that the spam filter marks', () => {
+    mocks.proposals = [
+      proposal(13n, Topic.Governance),
+      proposal(12n, Topic.Governance),
+      proposal(11n, Topic.Governance),
+    ];
+    mocks.nonConstructive = { abusive: [13n], non_actionable: [11n] };
+
+    renderSection();
+
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(
+      '1 proposal is open for voting',
+    );
+    expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+      '/voting/proposals/12',
+    ]);
+  });
+
+  it('opens the proposal page and tracks the click', () => {
+    mocks.proposals = [proposal(12n, Topic.Governance)];
+
+    renderSection();
+    fireEvent.click(screen.getByRole('link', { name: /Proposal 12/ }));
+
+    expect(mocks.analyticsEvent).toHaveBeenCalledWith(AnalyticsEvent.LandingProposalOpen, {
+      section: 'open',
+    });
+  });
+
+  it('says that no proposal is open, without the rule', () => {
+    renderSection();
+
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(
+      'No proposal is open for voting',
+    );
+    expect(screen.queryByText(/3% or more of all voting power/)).toBeNull();
+  });
+
+  it('shows no count while the proposals load', () => {
+    mocks.isPending = true;
+
+    renderSection();
+
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Proposals open for voting');
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
+  });
+});

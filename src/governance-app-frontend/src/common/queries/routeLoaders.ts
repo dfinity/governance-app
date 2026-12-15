@@ -8,6 +8,7 @@ import { ensureInitialized } from '@common/auth/internetIdentity';
 
 import { addressBookQuery } from './addressBook';
 import {
+  allOpenProposalsRequest,
   governanceMetricsQuery,
   governanceNeuronsQuery,
   governanceProposalsQuery,
@@ -145,6 +146,20 @@ export const prefetchVotingRoute = async (
   prefetchCertifiedInfiniteQuery(
     queryClient,
     governanceProposalsQuery({ request, principal: identity.getPrincipal().toText() }),
+    {
+      initialPageParam: PROPOSALS_INITIAL_PAGE_PARAM,
+      getNextPageParam: proposalsNextPageParam(request),
+    },
+  );
+};
+
+/** The open proposals of the landing page. The visitor has no session, so the call is anonymous. */
+export const prefetchLandingRoute = (queryClient: QueryClient) => {
+  const request = allOpenProposalsRequest();
+
+  prefetchCertifiedInfiniteQuery(
+    queryClient,
+    governanceProposalsQuery({ request, principal: undefined }),
     {
       initialPageParam: PROPOSALS_INITIAL_PAGE_PARAM,
       getNextPageParam: proposalsNextPageParam(request),

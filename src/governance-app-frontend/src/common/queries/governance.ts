@@ -5,6 +5,7 @@ import type {
   NeuronId,
   NeuronInfo,
 } from '@icp-sdk/canisters/nns';
+import { ProposalStatus } from '@icp-sdk/canisters/nns';
 
 import { PAGINATION_LIMIT_PROPOSALS } from '@constants/extra';
 import { isNonEmptyNeuron } from '@utils/neuron';
@@ -84,6 +85,13 @@ export const DEFAULT_PROPOSALS_REQUEST: ListProposalsRequest = {
 export const proposalsRequest = (
   overrides?: Partial<ListProposalsRequest>,
 ): ListProposalsRequest => ({ ...DEFAULT_PROPOSALS_REQUEST, ...overrides });
+
+// The governance canister returns 100 proposals at most for each call.
+const MAX_PROPOSALS_LIMIT = 100;
+
+/** Every open proposal in one call. */
+export const allOpenProposalsRequest = (): ListProposalsRequest =>
+  proposalsRequest({ includeStatus: [ProposalStatus.Open], limit: MAX_PROPOSALS_LIMIT });
 
 const listProposals = async (
   request: ListProposalsRequest,
