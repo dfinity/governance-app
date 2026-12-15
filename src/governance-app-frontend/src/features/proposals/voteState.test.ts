@@ -1,11 +1,29 @@
-import { ProposalInfo } from '@icp-sdk/canisters/nns';
+import { ProposalInfo, ProposalStatus } from '@icp-sdk/canisters/nns';
 import { describe, expect, it } from 'vitest';
 
 import { getProposalVoteState } from './voteState';
 
 describe('getProposalVoteState', () => {
-  const withTally = (yes: bigint, no: bigint, total = 1_000_000n) =>
-    ({ latestTally: { yes, no, total, timestampSeconds: 0n } }) as ProposalInfo;
+  const withTally = (yes: bigint, no: bigint, total = 1_000_000n, status = ProposalStatus.Open) =>
+    ({ status, latestTally: { yes, no, total, timestampSeconds: 0n } }) as ProposalInfo;
+
+  it.each([ProposalStatus.Accepted, ProposalStatus.Executed, ProposalStatus.Failed])(
+    'shows a decided Yes as adopted (status %s)',
+    (status) => {
+      expect(getProposalVoteState(withTally(510_000n, 2_000n, 1_000_000n, status))).toEqual({
+        kind: 'adopted',
+        yesShare: 0.51,
+        noShare: 0.002,
+        missingYesShare: 0,
+      });
+    },
+  );
+
+  it('shows a decided No as rejected', () => {
+    expect(
+      getProposalVoteState(withTally(2_000n, 510_000n, 1_000_000n, ProposalStatus.Rejected)).kind,
+    ).toBe('rejected');
+  });
 
   it('needs more Yes below the 3% quorum', () => {
     expect(getProposalVoteState(withTally(29_500n, 1_600n))).toEqual({

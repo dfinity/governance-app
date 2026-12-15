@@ -18,7 +18,10 @@ const mocks = vi.hoisted(() => ({
   fetchNextPage: vi.fn(),
   isPending: false,
   isError: false,
+  refetch: vi.fn(),
   nonConstructive: { abusive: [] as bigint[], non_actionable: [] as bigint[] },
+  isFilterError: false,
+  refetchFilter: vi.fn(),
   analyticsEvent: vi.fn(),
 }));
 
@@ -58,13 +61,18 @@ vi.mock('@hooks/governance', () => ({
     fetchNextPage: mocks.fetchNextPage,
     isPending: mocks.isPending,
     isError: mocks.isError,
+    isFetching: false,
+    refetch: mocks.refetch,
   }),
 }));
 
 vi.mock('@hooks/spamFilter', () => ({
   useNonConstructiveProposalIds: () => ({
-    data: { response: mocks.nonConstructive },
+    data: mocks.isFilterError ? undefined : { response: mocks.nonConstructive },
     isPending: false,
+    isError: mocks.isFilterError,
+    isFetching: false,
+    refetch: mocks.refetchFilter,
   }),
 }));
 
@@ -72,12 +80,12 @@ vi.mock('@features/analytics/service', () => ({ analytics: { event: mocks.analyt
 
 const NOW_SECONDS = 1_765_000_000n;
 
-const proposal = (id: bigint, topic: Topic): ProposalInfo =>
+const proposal = (id: bigint, topic: Topic, status = ProposalStatus.Open): ProposalInfo =>
   ({
     id,
     topic,
     proposer: 27n,
-    status: ProposalStatus.Open,
+    status,
     proposalTimestampSeconds: NOW_SECONDS - 3_600n,
     deadlineTimestampSeconds: NOW_SECONDS + 3_600n,
     latestTally: { yes: 10n, no: 1n, total: 100n, timestampSeconds: NOW_SECONDS },
@@ -98,7 +106,10 @@ describe('LandingProposals', () => {
     mocks.fetchNextPage.mockClear();
     mocks.isPending = false;
     mocks.isError = false;
+    mocks.refetch.mockClear();
     mocks.nonConstructive = { abusive: [], non_actionable: [] };
+    mocks.isFilterError = false;
+    mocks.refetchFilter.mockClear();
     mocks.analyticsEvent.mockClear();
   });
 
@@ -153,6 +164,46 @@ describe('LandingProposals', () => {
     expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
       '/voting/proposals/12',
     ]);
+  });
+
+  it('shows an error, not the proposals, when the spam filter fails, and retries the filter', () => {
+    mocks.proposals = [proposal(12n, Topic.Governance)];
+    mocks.isFilterError = true;
+
+    renderSection();
+
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
+    expect(screen.getByRole('alert').textContent).toContain('The proposals did not load.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(mocks.refetchFilter).toHaveBeenCalled();
+    expect(mocks.refetch).not.toHaveBeenCalled();
+  });
+
+  it('retries the proposals after they fail', () => {
+    mocks.isError = true;
+
+    renderSection();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(mocks.refetch).toHaveBeenCalled();
+    expect(mocks.refetchFilter).not.toHaveBeenCalled();
+  });
+
+  it('shows the outcome of a proposal that a majority decided before its deadline', () => {
+    mocks.proposals = [
+      proposal(12n, Topic.Governance, ProposalStatus.Executed),
+      proposal(11n, Topic.Governance, ProposalStatus.Rejected),
+    ];
+
+    renderSection();
+
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(
+      '2 proposals are open for voting',
+    );
+    expect(screen.getByText('Adopted')).toBeTruthy();
+    expect(screen.getByText('Rejected')).toBeTruthy();
   });
 
   it('loads every page before it counts the proposals of all pages', () => {

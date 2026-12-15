@@ -2,6 +2,7 @@ import { ProposalInfo, Topic } from '@icp-sdk/canisters/nns';
 import { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
+import { Button } from '@components/button';
 import { Skeleton } from '@components/Skeleton';
 import { SkeletonScreen } from '@components/skeletons/SkeletonScreen';
 import { cn } from '@utils/shadcn';
@@ -34,10 +35,10 @@ const groupProposals = (proposals: ProposalInfo[]): ProposalGroup[] => {
 
 const TITLE_ID = 'landing-proposals-title';
 
-/** The open proposals below the login hero, for a visitor with no session. */
+/** The proposals that still take votes, below the login hero, for a visitor with no session. */
 export const LandingProposals = ({ stats }: { stats: ReactNode }) => {
   const { t } = useTranslation();
-  const { proposals, isLoading, isError } = useLandingOpenProposals();
+  const { proposals, isLoading, isError, isRetrying, retry } = useLandingOpenProposals();
   const count = proposals.length;
   const isReady = !isLoading && !isError;
 
@@ -75,9 +76,15 @@ export const LandingProposals = ({ stats }: { stats: ReactNode }) => {
         )}
 
         {isError && (
-          <p className="border-t border-border py-3.5 text-sm text-muted-foreground">
-            {t(($) => $.landing.error)}
-          </p>
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border py-3.5"
+          >
+            <p className="text-sm text-muted-foreground">{t(($) => $.landing.error)}</p>
+            <Button variant="outline" size="sm" disabled={isRetrying} onClick={retry}>
+              {t(($) => $.common.retry)}
+            </Button>
+          </div>
         )}
 
         {isReady && count > 0 && (

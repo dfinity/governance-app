@@ -37,7 +37,7 @@ type Props = {
 export const LandingProposalItem = ({ proposal, showMarks }: Props) => {
   const { t } = useTranslation();
   const state = getProposalVoteState(proposal);
-  const isFailing = state.kind === 'failing';
+  const showsNo = state.kind === 'failing' || state.kind === 'rejected';
 
   const secondsLeft = getProposalTimeLeftInSeconds(proposal);
   const votingPeriod =
@@ -77,9 +77,9 @@ export const LandingProposalItem = ({ proposal, showMarks }: Props) => {
           <div
             className={cn(
               'landing-track-fill absolute inset-y-0 left-0 rounded-full',
-              isFailing ? 'bg-red-800 dark:bg-red-400' : 'bg-emerald-800 dark:bg-emerald-400',
+              showsNo ? 'bg-red-800 dark:bg-red-400' : 'bg-emerald-800 dark:bg-emerald-400',
             )}
-            style={{ width: trackWidth(isFailing ? state.noShare : state.yesShare) }}
+            style={{ width: trackWidth(showsNo ? state.noShare : state.yesShare) }}
           />
           <div
             className="absolute -inset-y-[3px] w-[1.5px] bg-foreground"
@@ -140,6 +140,10 @@ const VoteStateWord = ({ state }: { state: ProposalVoteState }) => {
 
   const [word, color] = ((): [string, string] => {
     switch (state.kind) {
+      case 'adopted':
+        return [t(($) => $.landing.adopted), 'text-emerald-800 dark:text-emerald-400'];
+      case 'rejected':
+        return [t(($) => $.landing.rejected), 'text-red-800 dark:text-red-400'];
       case 'passing':
         return [t(($) => $.landing.passing), 'text-emerald-800 dark:text-emerald-400'];
       case 'failing':
