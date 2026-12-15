@@ -1,4 +1,6 @@
 import { nonNullish } from '@dfinity/utils';
+import { Info } from 'lucide-react';
+import { type MouseEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Card, CardContent } from '@components/Card';
@@ -7,7 +9,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@components/Tooltip';
 import { ICP_MAX_DISSOLVE_DELAY_SECONDS } from '@constants/neuron';
 import { useGovernanceMaturityModulation } from '@hooks/governance';
 import { useStakingRewards } from '@hooks/useStakingRewards';
-import { formatMaturityModulation, formatMaturityModulationRate } from '@utils/maturityModulation';
+import {
+  formatMaturityModulation,
+  formatMaturityModulationExample,
+} from '@utils/maturityModulation';
 import { formatPercentage } from '@utils/numbers';
 import { isStakingRewardDataReady } from '@utils/staking-rewards';
 
@@ -61,19 +66,31 @@ export const MaxApyCard = () => {
 
 const MaturityModulationLine = ({ permyriad }: { permyriad: number }) => {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
   const tooltip = t(($) => $.home.maturityModulationTooltip, {
-    rate: formatMaturityModulationRate(permyriad),
+    icp: formatMaturityModulationExample(permyriad),
   });
 
+  // Radix closes the tooltip on click. Preventing the default keeps a tap open on touch screens.
+  const openOnTap = (event: MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    setOpen(true);
+  };
+
   return (
-    <Tooltip>
+    <Tooltip open={open} onOpenChange={setOpen}>
       <TooltipTrigger asChild>
         <button
           type="button"
-          className="block w-fit cursor-default text-left text-sm font-normal text-muted-foreground"
+          className="block w-fit cursor-help text-left text-sm font-normal text-muted-foreground"
           data-testid="max-apy-maturity-modulation"
+          onClick={openOnTap}
         >
-          {t(($) => $.home.maturityModulation, { value: formatMaturityModulation(permyriad) })}{' '}
+          {t(($) => $.home.maturityModulation)}{' '}
+          <span className="whitespace-nowrap">
+            {formatMaturityModulation(permyriad)}
+            <Info aria-hidden="true" className="ml-1 inline size-3.5 align-[-2px]" />
+          </span>{' '}
           <span className="sr-only">{tooltip}</span>
         </button>
       </TooltipTrigger>

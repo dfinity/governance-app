@@ -1,9 +1,23 @@
 import '@/i18n/config';
 
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MaxApyCard } from './MaxApyCard';
+
+// The real Radix tooltip, so the tests cover when the explanation shows.
+vi.unmock('@components/Tooltip');
+
+// Radix positions the tooltip with ResizeObserver, which jsdom does not have.
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
 
 const mocks = vi.hoisted(() => ({ maturityModulation: vi.fn() }));
 
@@ -30,13 +44,30 @@ describe('MaxApyCard', () => {
     mocks.maturityModulation.mockReset();
   });
 
-  it('shows the current maturity modulation with its rate in the tooltip', () => {
+  it('shows the current maturity modulation with an example in the label', () => {
     mockModulation(-195);
     render(<MaxApyCard />);
 
     const line = screen.getByTestId('max-apy-maturity-modulation');
     expect(line.textContent).toContain('Maturity modulation −1.95%');
-    expect(line.textContent).toContain('Today, 1 maturity converts to 0.9805 ICP.');
+    expect(line.textContent).toContain('Today, 100 maturity converts to 98.05 ICP.');
+  });
+
+  it('opens the example tooltip on tap', async () => {
+    mockModulation(-872);
+    const user = userEvent.setup();
+    render(<MaxApyCard />);
+
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    await user.pointer({
+      keys: '[TouchA]',
+      target: screen.getByTestId('max-apy-maturity-modulation'),
+    });
+
+    expect((await screen.findByRole('tooltip')).textContent).toContain(
+      'Today, 100 maturity converts to 91.28 ICP.',
+    );
   });
 
   it('shows a plus sign for a positive modulation', () => {
