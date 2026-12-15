@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+
 import { useGovernanceProposals } from '@hooks/governance';
 import { useNonConstructiveProposalIds } from '@hooks/spamFilter';
 import { allOpenProposalsRequest } from '@common/queries/governance';
@@ -6,14 +8,20 @@ import { allOpenProposalsRequest } from '@common/queries/governance';
 export const useLandingOpenProposals = () => {
   const proposalsQuery = useGovernanceProposals(allOpenProposalsRequest());
   const nonConstructiveQuery = useNonConstructiveProposalIds();
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = proposalsQuery;
+
+  // A page holds 100 proposals. Load all the pages, so that the count is the full count.
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage) fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const nonConstructive = nonConstructiveQuery.data?.response;
   const hiddenIds = new Set(
     [...(nonConstructive?.abusive ?? []), ...(nonConstructive?.non_actionable ?? [])].map(String),
   );
-  const proposals = (proposalsQuery.data?.pages?.[0]?.response.proposals ?? []).filter(
-    ({ id }) => !hiddenIds.has(String(id)),
-  );
+  const proposals = (proposalsQuery.data?.pages ?? [])
+    .flatMap(({ response }) => response.proposals)
+    .filter(({ id }) => !hiddenIds.has(String(id)));
 
   return {
     proposals,

@@ -12,6 +12,9 @@ import { LandingProposals } from './LandingProposals';
 
 const mocks = vi.hoisted(() => ({
   proposals: [] as ProposalInfo[],
+  nextPage: [] as ProposalInfo[],
+  hasNextPage: false,
+  fetchNextPage: vi.fn(),
   isPending: false,
   isError: false,
   nonConstructive: { abusive: [] as bigint[], non_actionable: [] as bigint[] },
@@ -45,7 +48,12 @@ vi.mock('@tanstack/react-router', () => ({
 
 vi.mock('@hooks/governance', () => ({
   useGovernanceProposals: () => ({
-    data: { pages: [{ response: { proposals: mocks.proposals } }] },
+    data: {
+      pages: [mocks.proposals, mocks.nextPage].map((proposals) => ({ response: { proposals } })),
+    },
+    hasNextPage: mocks.hasNextPage,
+    isFetchingNextPage: false,
+    fetchNextPage: mocks.fetchNextPage,
     isPending: mocks.isPending,
     isError: mocks.isError,
   }),
@@ -82,6 +90,9 @@ const topicHeadings = () =>
 describe('LandingProposals', () => {
   beforeEach(() => {
     mocks.proposals = [];
+    mocks.nextPage = [];
+    mocks.hasNextPage = false;
+    mocks.fetchNextPage.mockClear();
     mocks.isPending = false;
     mocks.isError = false;
     mocks.nonConstructive = { abusive: [], non_actionable: [] };
@@ -139,6 +150,19 @@ describe('LandingProposals', () => {
     expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
       '/voting/proposals/12',
     ]);
+  });
+
+  it('loads every page and counts the proposals of all pages', () => {
+    mocks.proposals = [proposal(12n, Topic.Governance)];
+    mocks.nextPage = [proposal(11n, Topic.Governance)];
+    mocks.hasNextPage = true;
+
+    renderSection();
+
+    expect(mocks.fetchNextPage).toHaveBeenCalled();
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(
+      '2 proposals are open for voting',
+    );
   });
 
   it('opens the proposal page and tracks the click', () => {
