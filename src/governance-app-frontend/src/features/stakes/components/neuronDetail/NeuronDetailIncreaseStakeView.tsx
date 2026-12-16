@@ -20,7 +20,7 @@ import { Button } from '@components/button';
 import { Label } from '@components/Label';
 import { Spinner } from '@components/Spinner';
 import { E8Sn, ICP_TRANSACTION_FEE } from '@constants/extra';
-import { useGovernanceEconomics } from '@hooks/governance';
+import { useGovernanceEconomics, useNnsGovernance } from '@hooks/governance';
 import { useIcpLedger, useIcpLedgerAccountBalance } from '@hooks/icpLedger';
 import { useIcpPrice } from '@hooks/tickers';
 import { isDeviceActionCancelled } from '@hooks/useDeviceAction';
@@ -74,6 +74,27 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
     nonNullish(identity) && neuron.fullNeuron?.controller === identity.getPrincipal().toText();
   const minimumStakeE8s = useGovernanceEconomics().data?.response?.neuronMinimumStake;
   const { canister: ledgerCanister } = useIcpLedger();
+  const { canister: governanceCanister } = useNnsGovernance();
+  const [isChecking, setIsChecking] = useState(false);
+
+  // The refresh of another caller works only when the neuron account holds at least the minimum
+  // stake above the stake, so ICP that an earlier top-up left there counts too. Reads the fresh
+  // balance and stake; `undefined` when either read fails.
+  const readRequiredTopUpE8s = async (): Promise<bigint | undefined> => {
+    if (minimumStakeE8s === undefined || !ledgerCanister || !governanceCanister) return undefined;
+    if (!accountIdentifier) return undefined;
+    try {
+      const [balanceE8s, freshNeuron] = await Promise.all([
+        ledgerCanister.accountBalance({ accountIdentifier, certified: true }),
+        governanceCanister.getNeuron({ neuronId: neuron.neuronId, certified: true }),
+      ]);
+      const stakeE8s = freshNeuron?.fullNeuron?.cachedNeuronStake;
+      if (stakeE8s === undefined) return undefined;
+      return stakeE8s + minimumStakeE8s - balanceE8s;
+    } catch {
+      return undefined;
+    }
+  };
 
   const { mutateAsync, isPending, variables } = useIncreaseStake();
   // A device top-up whose refresh failed in an earlier view: refresh it now, no balance needed.
@@ -115,23 +136,20 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
     }
 
     if (!sessionIsController) {
-      // The refresh of another caller works only when the neuron account holds at least the
-      // minimum stake above the stake, so ICP that an earlier top-up left there counts too.
-      let neuronBalanceE8s: bigint | undefined;
+      // Locks the form and the view while the reads run.
+      setIsChecking(true);
+      onProcessingChange(true);
+      let requiredE8s: bigint | undefined;
       try {
-        neuronBalanceE8s = await ledgerCanister?.accountBalance({
-          accountIdentifier,
-          certified: true,
-        });
-      } catch {
-        neuronBalanceE8s = undefined;
+        requiredE8s = await readRequiredTopUpE8s();
+      } finally {
+        setIsChecking(false);
+        onProcessingChange(false);
       }
-      if (minimumStakeE8s === undefined || neuronBalanceE8s === undefined) {
+      if (requiredE8s === undefined) {
         setValidationError(t(($) => $.neuronDetailModal.increaseStake.errors.failed));
         return;
       }
-      const stakeE8s = neuron.fullNeuron?.cachedNeuronStake ?? 0n;
-      const requiredE8s = stakeE8s + minimumStakeE8s - neuronBalanceE8s;
       if (bigIntMul(E8Sn, numericAmount) < requiredE8s) {
         setValidationError(
           t(($) => $.neuronDetailModal.increaseStake.errors.amountBelowMinimum, {
@@ -185,7 +203,7 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isPending) {
+    if (!isPending && !isChecking) {
       handleConfirm();
     }
   };
@@ -218,7 +236,7 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
           onChange={handleAmountChange}
           maxAmount={availableBalance}
           onMaxSelect={handleMaxSelect}
-          disabled={isPending}
+          disabled={isPending || isChecking}
           error={!!validationError}
           approxFiatLabel={approxFiat}
           availableLabel={t(($) => $.neuronDetailModal.increaseStake.currentAndAvailable, {
@@ -248,7 +266,7 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
         type="submit"
         size="xl"
         className="w-full"
-        disabled={isPending}
+        disabled={isPending || isChecking}
         data-testid="increase-stake-confirm-btn"
       >
         {isPending ? (
