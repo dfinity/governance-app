@@ -14,14 +14,15 @@ export const useLandingOpenProposals = () => {
   const queryClient = useQueryClient();
   const proposalsQuery = useGovernanceProposals(REQUEST);
   const nonConstructiveQuery = useNonConstructiveProposalIds();
-  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = proposalsQuery;
+  const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = proposalsQuery;
   // A page holds 100 proposals. Load all the pages, so that the count is the full count. After a
   // failed page, stop: the error lets the visitor try again.
   const hasPagesToLoad = Boolean(hasNextPage) && !isFetchNextPageError;
 
+  // Wait for each fetch to end, also a refetch: a next page call during a refetch does nothing.
   useEffect(() => {
-    if (hasPagesToLoad && !isFetchingNextPage) fetchNextPage();
-  }, [hasPagesToLoad, isFetchingNextPage, fetchNextPage]);
+    if (hasPagesToLoad && !isFetching) fetchNextPage();
+  }, [hasPagesToLoad, isFetching, fetchNextPage]);
 
   const nonConstructive = nonConstructiveQuery.data?.response;
   const hiddenIds = new Set(

@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   proposals: [] as ProposalInfo[],
   nextPage: [] as ProposalInfo[],
   hasNextPage: false,
+  isFetching: false,
   isFetchNextPageError: false,
   fetchNextPage: vi.fn(),
   isPending: false,
@@ -57,12 +58,11 @@ vi.mock('@hooks/governance', () => ({
       pages: [mocks.proposals, mocks.nextPage].map((proposals) => ({ response: { proposals } })),
     },
     hasNextPage: mocks.hasNextPage,
-    isFetchingNextPage: false,
     isFetchNextPageError: mocks.isFetchNextPageError,
     fetchNextPage: mocks.fetchNextPage,
     isPending: mocks.isPending,
     isError: mocks.isError,
-    isFetching: false,
+    isFetching: mocks.isFetching,
   }),
 }));
 
@@ -114,6 +114,7 @@ describe('LandingProposals', () => {
     mocks.proposals = [];
     mocks.nextPage = [];
     mocks.hasNextPage = false;
+    mocks.isFetching = false;
     mocks.isFetchNextPageError = false;
     mocks.fetchNextPage.mockClear();
     mocks.isPending = false;
@@ -231,6 +232,21 @@ describe('LandingProposals', () => {
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(
       '2 proposals are open for voting',
     );
+  });
+
+  it('loads the next page when a refetch ends', () => {
+    mocks.proposals = [proposal(12n, Topic.Governance)];
+    mocks.hasNextPage = true;
+    mocks.isFetching = true;
+
+    const { rerender } = renderSection();
+
+    expect(mocks.fetchNextPage).not.toHaveBeenCalled();
+
+    mocks.isFetching = false;
+    rerender(section());
+
+    expect(mocks.fetchNextPage).toHaveBeenCalledTimes(1);
   });
 
   it('stops loading pages after a page fails', () => {

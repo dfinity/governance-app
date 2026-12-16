@@ -15,7 +15,6 @@ vi.mock('@hooks/governance', () => ({
   useGovernanceProposals: () => ({
     data: { pages: [{ response: { proposals: [{ id: 12n } as ProposalInfo] } }] },
     hasNextPage: false,
-    isFetchingNextPage: false,
     isFetchNextPageError: false,
     fetchNextPage: vi.fn(),
     isPending: false,
