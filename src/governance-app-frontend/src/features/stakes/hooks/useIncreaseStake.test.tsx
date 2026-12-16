@@ -380,6 +380,18 @@ describe('useIncreaseStake', () => {
     expect(mocks.anonymousGovernance.claimOrRefreshNeuron).not.toHaveBeenCalled();
   });
 
+  it('uses a new createdAt when recovery cleared an expired unconfirmed record', async () => {
+    const record = { neuronId: '42', amount: '5', createdAt: '7', transferred: false };
+    const { result } = renderIncreaseStake();
+
+    await act(() =>
+      result.current.mutateAsync({ ...params, signer: DEVICE_SIGNER, pendingTopUp: record }),
+    );
+
+    expect(mocks.deviceLedger.transfer).toHaveBeenCalledTimes(1);
+    expect(mocks.deviceLedger.transfer.mock.calls[0][0].createdAt).not.toBe(7n);
+  });
+
   it('retries only the refresh once the device transfer went through', async () => {
     mocks.anonymousGovernance.claimOrRefreshNeuron.mockRejectedValueOnce(new Error('dropped'));
     const topUp = { ...params, amount: 11, signer: DEVICE_SIGNER };

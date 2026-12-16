@@ -115,8 +115,13 @@ export function useIncreaseStake() {
 
       // Use stored createdAt for retry deduplication, or generate a new one
       const key = deviceTopUpKey(params);
+      // Recovery clears an unconfirmed record only after the ledger window, so its createdAt is
+      // too old: without the record, a new transfer gets a new createdAt.
       const record =
-        signer.kind === 'ledger' ? (readPendingDeviceTopUp(key) ?? params.pendingTopUp) : undefined;
+        signer.kind === 'ledger'
+          ? (readPendingDeviceTopUp(key) ??
+            (params.pendingTopUp?.transferred ? params.pendingTopUp : undefined))
+          : undefined;
       const createdAt =
         (record ? BigInt(record.createdAt) : createdAtRef.current) ?? nowInBigIntNanoSeconds();
       if (signer.kind !== 'ledger') createdAtRef.current = createdAt;
