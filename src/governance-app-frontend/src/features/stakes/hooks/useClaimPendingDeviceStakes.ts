@@ -113,6 +113,11 @@ const runPass = async (
   return result;
 };
 
+/** Resolves when the recovery pass that runs, if any, ends. */
+export const waitForRecoveryPass = async (): Promise<void> => {
+  await pass?.promise.catch(() => undefined);
+};
+
 /**
  * Runs one recovery pass, or joins the pass that runs. A call with the session after an anonymous
  * pass runs a second pass when the first ends, so the controller refreshes too. The results of

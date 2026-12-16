@@ -38,6 +38,11 @@ const mocks = vi.hoisted(() => ({
   runApprovedDeviceCall: vi.fn(),
   analyticsEvent: vi.fn(),
   authenticated: true,
+  waitForRecoveryPass: vi.fn(),
+}));
+
+vi.mock('./useClaimPendingDeviceStakes', () => ({
+  waitForRecoveryPass: mocks.waitForRecoveryPass,
 }));
 
 vi.mock('@common/canisters', () => ({
@@ -125,6 +130,7 @@ describe('useIncreaseStake', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     mocks.authenticated = true;
+    mocks.waitForRecoveryPass.mockResolvedValue(undefined);
     pendingTopUps.clear();
     clearDeviceApprovals();
     mocks.getIcpLedgerCanister.mockResolvedValue(mocks.deviceLedger);
@@ -288,6 +294,21 @@ describe('useIncreaseStake', () => {
 
     expect(mocks.anonymousGovernance.claimOrRefreshNeuron).toHaveBeenCalled();
     expect(pendingTopUps.size).toBe(0);
+  });
+
+  it('does not refresh a transferred top-up that a running recovery pass added', async () => {
+    const key = ['aaaaa-aa', NEURON_ACCOUNT, '500000000'].join('|');
+    pendingTopUps.set(key, { neuronId: '42', amount: '5', createdAt: '7', transferred: true });
+    mocks.waitForRecoveryPass.mockImplementation(async () => {
+      pendingTopUps.delete(key);
+    });
+    const { result } = renderIncreaseStake();
+
+    await act(() => result.current.mutateAsync({ ...params, signer: DEVICE_SIGNER }));
+
+    expect(mocks.deviceLedger.transfer).not.toHaveBeenCalled();
+    expect(mocks.anonymousGovernance.claimOrRefreshNeuron).not.toHaveBeenCalled();
+    expect(mocks.iiGovernance.claimOrRefreshNeuron).not.toHaveBeenCalled();
   });
 
   it('keeps the createdAt of a cancelled device top-up across a view unmount', async () => {

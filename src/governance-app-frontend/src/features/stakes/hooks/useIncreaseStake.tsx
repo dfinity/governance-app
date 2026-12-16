@@ -27,6 +27,7 @@ import {
   readPendingDeviceTopUp,
   writePendingDeviceTopUp,
 } from '../utils/pendingDeviceTopUp';
+import { waitForRecoveryPass } from './useClaimPendingDeviceStakes';
 
 type IncreaseStakeParams = {
   neuronId: bigint;
@@ -165,12 +166,16 @@ export function useIncreaseStake() {
         }
 
         // Step 2: the device cannot sign `claim_or_refresh`. Anyone can refresh a neuron by id,
-        // but only the controller can add less than the minimum stake.
-        const refreshGovernance = params.sessionIsController
-          ? governanceCanister
-          : await getAnonymousNnsGovernanceCanister();
-        await refresh(refreshGovernance);
-        clearPendingDeviceTopUp(key, pending.createdAt);
+        // but only the controller can add less than the minimum stake. A recovery pass may
+        // refresh this top-up at the same time: wait for it, and skip a top-up that it added.
+        await waitForRecoveryPass();
+        if (readPendingDeviceTopUp(key) !== undefined) {
+          const refreshGovernance = params.sessionIsController
+            ? governanceCanister
+            : await getAnonymousNnsGovernanceCanister();
+          await refresh(refreshGovernance);
+          clearPendingDeviceTopUp(key, pending.createdAt);
+        }
       } else {
         // Step 1: Transfer ICP to the neuron's account identifier
         try {
