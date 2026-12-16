@@ -21,7 +21,7 @@ import { Label } from '@components/Label';
 import { Spinner } from '@components/Spinner';
 import { E8Sn, ICP_TRANSACTION_FEE } from '@constants/extra';
 import { useGovernanceEconomics } from '@hooks/governance';
-import { useIcpLedgerAccountBalance } from '@hooks/icpLedger';
+import { useIcpLedger, useIcpLedgerAccountBalance } from '@hooks/icpLedger';
 import { useIcpPrice } from '@hooks/tickers';
 import { isDeviceActionCancelled } from '@hooks/useDeviceAction';
 import { useInternetIdentity } from '@hooks/useInternetIdentity';
@@ -73,6 +73,7 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
   const sessionIsController =
     nonNullish(identity) && neuron.fullNeuron?.controller === identity.getPrincipal().toText();
   const minimumStakeE8s = useGovernanceEconomics().data?.response?.neuronMinimumStake;
+  const { canister: ledgerCanister } = useIcpLedger();
 
   const { mutateAsync, isPending, variables } = useIncreaseStake();
   // A device top-up whose refresh failed in an earlier view: refresh it now, no balance needed.
@@ -108,25 +109,37 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
       return;
     }
 
+    if (!accountIdentifier) {
+      setValidationError(t(($) => $.neuronDetailModal.increaseStake.errors.failed));
+      return;
+    }
+
     if (!sessionIsController) {
-      // The refresh of another caller adds only an amount of at least the network minimum stake.
-      if (minimumStakeE8s === undefined) {
+      // The refresh of another caller works only when the neuron account holds at least the
+      // minimum stake above the stake, so ICP that an earlier top-up left there counts too.
+      let neuronBalanceE8s: bigint | undefined;
+      try {
+        neuronBalanceE8s = await ledgerCanister?.accountBalance({
+          accountIdentifier,
+          certified: true,
+        });
+      } catch {
+        neuronBalanceE8s = undefined;
+      }
+      if (minimumStakeE8s === undefined || neuronBalanceE8s === undefined) {
         setValidationError(t(($) => $.neuronDetailModal.increaseStake.errors.failed));
         return;
       }
-      if (bigIntMul(E8Sn, numericAmount) < minimumStakeE8s) {
+      const stakeE8s = neuron.fullNeuron?.cachedNeuronStake ?? 0n;
+      const requiredE8s = stakeE8s + minimumStakeE8s - neuronBalanceE8s;
+      if (bigIntMul(E8Sn, numericAmount) < requiredE8s) {
         setValidationError(
           t(($) => $.neuronDetailModal.increaseStake.errors.amountBelowMinimum, {
-            min: bigIntDiv(minimumStakeE8s, E8Sn),
+            min: bigIntDiv(requiredE8s, E8Sn),
           }),
         );
         return;
       }
-    }
-
-    if (!accountIdentifier) {
-      setValidationError(t(($) => $.neuronDetailModal.increaseStake.errors.failed));
-      return;
     }
 
     onProcessingChange(true);

@@ -10,7 +10,7 @@ import { NeuronDetailIncreaseStakeView } from './NeuronDetailIncreaseStakeView';
 const SESSION = 'session-principal';
 const BELOW_MINIMUM = 'Add at least 2 ICP to this neuron.';
 
-const mocks = vi.hoisted(() => ({ mutateAsync: vi.fn() }));
+const mocks = vi.hoisted(() => ({ mutateAsync: vi.fn(), accountBalance: vi.fn() }));
 
 vi.mock('../../hooks/useIncreaseStake', () => ({
   useIncreaseStake: () => ({ mutateAsync: mocks.mutateAsync, isPending: false }),
@@ -32,6 +32,7 @@ vi.mock('@hooks/governance', () => ({
   }),
 }));
 vi.mock('@hooks/icpLedger', () => ({
+  useIcpLedger: () => ({ canister: { accountBalance: mocks.accountBalance } }),
   useIcpLedgerAccountBalance: () => ({ data: { response: 10n * 100_000_000n } }),
 }));
 vi.mock('@hooks/tickers', () => ({
@@ -59,6 +60,7 @@ describe('NeuronDetailIncreaseStakeView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.mutateAsync.mockResolvedValue(undefined);
+    mocks.accountBalance.mockResolvedValue(0n);
   });
 
   it('adds less than 1 ICP to a neuron that the session controls', async () => {
@@ -87,6 +89,29 @@ describe('NeuronDetailIncreaseStakeView', () => {
         expect.objectContaining({ amount: 2, sessionIsController: false }),
       ),
     );
+  });
+
+  it('counts the ICP that already waits on the neuron account toward the minimum', async () => {
+    mocks.accountBalance.mockResolvedValue(150_000_000n);
+    topUp('aaaaa-aa', '0.5');
+
+    await waitFor(() =>
+      expect(mocks.mutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ amount: 0.5, sessionIsController: false }),
+      ),
+    );
+    expect(mocks.accountBalance).toHaveBeenCalledWith({
+      accountIdentifier: 'neuron-account',
+      certified: true,
+    });
+  });
+
+  it('asks only for the rest of the minimum when some ICP already waits', async () => {
+    mocks.accountBalance.mockResolvedValue(150_000_000n);
+    topUp('aaaaa-aa', '0.4');
+
+    expect(await screen.findByText('Add at least 0.5 ICP to this neuron.')).toBeTruthy();
+    expect(mocks.mutateAsync).not.toHaveBeenCalled();
   });
 
   it('reports an insufficient balance for a huge amount to a neuron that the session does not control', async () => {
