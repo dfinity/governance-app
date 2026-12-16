@@ -92,6 +92,9 @@ const runPass = async (
           }
           continue;
         }
+        // An anonymous refusal cannot rule out a landed transfer that the controller can still
+        // add, so the record waits for a signed-in pass.
+        if (sessionGovernance === undefined) continue;
       }
       if (pending.transferred) {
         clearPendingDeviceTopUp(key, pending.createdAt);
