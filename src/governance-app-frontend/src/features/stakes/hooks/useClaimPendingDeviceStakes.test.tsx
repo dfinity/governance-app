@@ -204,7 +204,7 @@ describe('useClaimPendingDeviceStakes', () => {
     });
     mocks.claimOrRefreshNeuron.mockRejectedValue(
       new UnrecognizedTypeError(
-        'Unrecognized ClaimOrRefresh error in {"command":[{"Error":{"error_message":"Only the controller can refresh neuron 42","error_type":11}}]}',
+        'Unrecognized ClaimOrRefresh error in {"command":[{"Error":{"error_message":"Only the controller can refresh neuron 42 unless its account balance is below its stake or exceeds it by at least the minimum stake (100000000 e8s).","error_type":11}}]}',
       ),
     );
     renderClaim();
@@ -221,7 +221,7 @@ describe('useClaimPendingDeviceStakes', () => {
     });
     mocks.claimOrRefreshNeuron.mockRejectedValue(
       new UnrecognizedTypeError(
-        'Unrecognized ClaimOrRefresh error in {"command":[{"Error":{"error_message":"Only the controller can refresh neuron 42","error_type":11}}]}',
+        'Unrecognized ClaimOrRefresh error in {"command":[{"Error":{"error_message":"Only the controller can refresh neuron 42 unless its account balance is below its stake or exceeds it by at least the minimum stake (100000000 e8s).","error_type":11}}]}',
       ),
     );
     renderClaim();
@@ -244,6 +244,33 @@ describe('useClaimPendingDeviceStakes', () => {
       by: { NeuronIdOrSubaccount: {} },
     });
     expect(mocks.claimOrRefreshNeuron).not.toHaveBeenCalled();
+  });
+
+  it('runs a signed-in pass after an anonymous pass when the session signs in', async () => {
+    let refuse!: (error: unknown) => void;
+    mocks.claimOrRefreshNeuron.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      }),
+    );
+    mocks.sessionGovernance.claimOrRefreshNeuron.mockResolvedValue(42n);
+    mocks.readAllPendingDeviceTopUps.mockReturnValue({
+      small: { neuronId: '42', amount: '0.5', createdAt: '1', transferred: true },
+    });
+    const { rerender } = renderClaim();
+    await waitFor(() => expect(mocks.claimOrRefreshNeuron).toHaveBeenCalled());
+
+    mocks.authenticated = true;
+    rerender();
+    refuse(
+      new UnrecognizedTypeError(
+        'Unrecognized ClaimOrRefresh error in {"command":[{"Error":{"error_message":"Only the controller can refresh neuron 42 unless its account balance is below its stake or exceeds it by at least the minimum stake (100000000 e8s).","error_type":11}}]}',
+      ),
+    );
+
+    await waitFor(() => expect(mocks.clearPendingDeviceTopUp).toHaveBeenCalledWith('small', '1'));
+    expect(mocks.sessionGovernance.claimOrRefreshNeuron).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mocks.successNotification).toHaveBeenCalledTimes(1));
   });
 
   it('waits until enabled', async () => {

@@ -19,12 +19,13 @@ import { AmountInput } from '@components/AmountInput';
 import { Button } from '@components/button';
 import { Label } from '@components/Label';
 import { Spinner } from '@components/Spinner';
-import { E8Sn, ICP_MIN_STAKE_AMOUNT, ICP_TRANSACTION_FEE } from '@constants/extra';
+import { E8Sn, ICP_TRANSACTION_FEE } from '@constants/extra';
+import { useGovernanceEconomics } from '@hooks/governance';
 import { useIcpLedgerAccountBalance } from '@hooks/icpLedger';
 import { useIcpPrice } from '@hooks/tickers';
 import { isDeviceActionCancelled } from '@hooks/useDeviceAction';
 import { useInternetIdentity } from '@hooks/useInternetIdentity';
-import { bigIntDiv } from '@utils/bigInt';
+import { bigIntDiv, bigIntMul } from '@utils/bigInt';
 import { mapCanisterError } from '@utils/errors';
 import { getNeuronStakeAfterFeesE8s } from '@utils/neuron';
 import { errorNotification, successNotification } from '@utils/notification';
@@ -71,6 +72,7 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
   // Governance adds less than the minimum stake only on a refresh by the controller.
   const sessionIsController =
     nonNullish(identity) && neuron.fullNeuron?.controller === identity.getPrincipal().toText();
+  const minimumStakeE8s = useGovernanceEconomics().data?.response?.neuronMinimumStake;
 
   const { mutateAsync, isPending, variables } = useIncreaseStake();
   // A device top-up whose refresh failed in an earlier view: refresh it now, no balance needed.
@@ -101,13 +103,20 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
       return;
     }
 
-    if (!sessionIsController && numericAmount < ICP_MIN_STAKE_AMOUNT) {
-      setValidationError(
-        t(($) => $.neuronDetailModal.increaseStake.errors.amountBelowMinimum, {
-          min: ICP_MIN_STAKE_AMOUNT,
-        }),
-      );
-      return;
+    if (!sessionIsController) {
+      // The refresh of another caller adds only an amount of at least the network minimum stake.
+      if (minimumStakeE8s === undefined) {
+        setValidationError(t(($) => $.neuronDetailModal.increaseStake.errors.failed));
+        return;
+      }
+      if (bigIntMul(E8Sn, numericAmount) < minimumStakeE8s) {
+        setValidationError(
+          t(($) => $.neuronDetailModal.increaseStake.errors.amountBelowMinimum, {
+            min: bigIntDiv(minimumStakeE8s, E8Sn),
+          }),
+        );
+        return;
+      }
     }
 
     if (numericAmount > availableBalance) {

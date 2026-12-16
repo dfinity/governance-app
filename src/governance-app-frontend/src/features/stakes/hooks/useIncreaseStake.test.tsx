@@ -279,7 +279,7 @@ describe('useIncreaseStake', () => {
   it('succeeds when the refresh shows that a landed top-up is already in the stake', async () => {
     mocks.anonymousGovernance.claimOrRefreshNeuron.mockRejectedValue(
       new UnrecognizedTypeError(
-        'Unrecognized ClaimOrRefresh error in {"command":[{"Error":{"error_message":"Only the controller can refresh neuron 42","error_type":11}}]}',
+        'Unrecognized ClaimOrRefresh error in {"command":[{"Error":{"error_message":"Only the controller can refresh neuron 42 unless its account balance is below its stake or exceeds it by at least the minimum stake (100000000 e8s).","error_type":11}}]}',
       ),
     );
     const { result } = renderIncreaseStake();

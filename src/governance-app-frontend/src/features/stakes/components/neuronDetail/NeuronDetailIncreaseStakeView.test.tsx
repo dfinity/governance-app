@@ -8,7 +8,7 @@ import { mockNeuron } from '@fixtures/neuron';
 import { NeuronDetailIncreaseStakeView } from './NeuronDetailIncreaseStakeView';
 
 const SESSION = 'session-principal';
-const BELOW_MINIMUM = 'Add at least 1 ICP to this neuron.';
+const BELOW_MINIMUM = 'Add at least 2 ICP to this neuron.';
 
 const mocks = vi.hoisted(() => ({ mutateAsync: vi.fn() }));
 
@@ -24,6 +24,11 @@ vi.mock('@features/accounts/hooks/useAccountSelection', () => ({
     setSelectedAccountId: vi.fn(),
     resolvedAccountId: 'main',
     accountPickerEnabled: false,
+  }),
+}));
+vi.mock('@hooks/governance', () => ({
+  useGovernanceEconomics: () => ({
+    data: { response: { neuronMinimumStake: 200_000_000n } },
   }),
 }));
 vi.mock('@hooks/icpLedger', () => ({
@@ -67,19 +72,19 @@ describe('NeuronDetailIncreaseStakeView', () => {
     expect(screen.queryByText(BELOW_MINIMUM)).toBeNull();
   });
 
-  it('asks for at least 1 ICP for a neuron that the session does not control', async () => {
-    topUp('aaaaa-aa', '0.5');
+  it('asks for the network minimum stake for a neuron that the session does not control', async () => {
+    topUp('aaaaa-aa', '1.5');
 
     expect(await screen.findByText(BELOW_MINIMUM)).toBeTruthy();
     expect(mocks.mutateAsync).not.toHaveBeenCalled();
   });
 
-  it('adds 1 ICP to a neuron that the session does not control', async () => {
-    topUp('aaaaa-aa', '1');
+  it('adds the minimum stake to a neuron that the session does not control', async () => {
+    topUp('aaaaa-aa', '2');
 
     await waitFor(() =>
       expect(mocks.mutateAsync).toHaveBeenCalledWith(
-        expect.objectContaining({ amount: 1, sessionIsController: false }),
+        expect.objectContaining({ amount: 2, sessionIsController: false }),
       ),
     );
   });

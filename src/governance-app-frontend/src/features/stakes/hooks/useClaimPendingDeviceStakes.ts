@@ -5,8 +5,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { NANOSECONDS_IN_SECOND, SECONDS_IN_DAY } from '@constants/extra';
+import { E8Sn, NANOSECONDS_IN_SECOND, SECONDS_IN_DAY } from '@constants/extra';
 import { useNnsGovernance } from '@hooks/governance';
+import { bigIntMul } from '@utils/bigInt';
 import { isRefreshBelowMinimumError, isTopUpInStakeError } from '@utils/errors/governance';
 import { successNotification } from '@utils/notification';
 import { failedRefresh, QUERY_KEYS } from '@utils/query';
@@ -33,7 +34,7 @@ export type RecoveredDeviceStakes = {
 };
 
 // One pass at a time, shared by every mount.
-let pass: Promise<RecoveredDeviceStakes> | undefined;
+let pass: { promise: Promise<RecoveredDeviceStakes>; signedIn: boolean } | undefined;
 
 // The ledger accepts a `created_at_time` of the last 24 hours. An older unconfirmed transfer
 // cannot be a duplicate any more, so its record protects nothing.
@@ -43,73 +44,97 @@ const LEDGER_TRANSACTION_WINDOW_NANOS = BigInt(SECONDS_IN_DAY) * BigInt(NANOSECO
  * Claims the stake transfers that a Ledger device signed and that no wizard claimed yet, and
  * refreshes the neurons of the top-up transfers that no view refreshed yet.
  *
- * Both calls are anonymous, so they need no device and no balance. A claim waits in the
+ * The claim is anonymous and the refresh uses the session when it is signed in, so neither needs
+ * the device or a balance. A claim waits in the
  * queue of its device, so a cancelled transfer that the device still signs lands before the
  * claim reads the sub-account. A stake record whose sub-account holds no ICP is forgotten. A
  * failed call keeps its record for the next pass.
  */
-export const claimPendingDeviceStakes = (
+const runPass = async (
   sessionGovernance?: NnsGovernanceCanister,
-): Promise<RecoveredDeviceStakes> =>
-  (pass ??= (async () => {
-    const result: RecoveredDeviceStakes = { claimed: [], refreshed: [] };
+): Promise<RecoveredDeviceStakes> => {
+  const result: RecoveredDeviceStakes = { claimed: [], refreshed: [] };
 
-    for (const [principal, pending] of Object.entries(readAllPendingDeviceStakes())) {
-      try {
-        const neuronId = await runOnDevice(principal, () =>
-          claimDeviceStake({
-            controller: Principal.fromText(principal),
-            memo: BigInt(pending.memo),
-          }),
-        );
-        clearPendingDeviceStake(principal, pending.memo);
-        if (neuronId !== undefined) result.claimed.push({ principal, pending, neuronId });
-      } catch (error: unknown) {
-        console.warn('Failed to claim a pending Ledger device stake.', error);
-      }
+  for (const [principal, pending] of Object.entries(readAllPendingDeviceStakes())) {
+    try {
+      const neuronId = await runOnDevice(principal, () =>
+        claimDeviceStake({
+          controller: Principal.fromText(principal),
+          memo: BigInt(pending.memo),
+        }),
+      );
+      clearPendingDeviceStake(principal, pending.memo);
+      if (neuronId !== undefined) result.claimed.push({ principal, pending, neuronId });
+    } catch (error: unknown) {
+      console.warn('Failed to claim a pending Ledger device stake.', error);
     }
+  }
 
-    for (const [key, pending] of Object.entries(readAllPendingDeviceTopUps())) {
+  for (const [key, pending] of Object.entries(readAllPendingDeviceTopUps())) {
+    try {
+      // An unconfirmed transfer may have reached the ledger right before a reload, so its
+      // neuron is refreshed too. The session refreshes as the controller of its own neurons,
+      // which adds any amount.
+      const governance = sessionGovernance ?? (await getAnonymousNnsGovernanceCanister());
       try {
-        // An unconfirmed transfer may have reached the ledger right before a reload, so its
-        // neuron is refreshed too. The session refreshes as the controller of its own neurons,
-        // which adds any amount.
-        const governance = sessionGovernance ?? (await getAnonymousNnsGovernanceCanister());
-        try {
-          await governance.claimOrRefreshNeuron({
-            neuronId: BigInt(pending.neuronId),
-            by: { NeuronIdOrSubaccount: {} },
-          });
-        } catch (error: unknown) {
-          // The neuron account holds less than the minimum stake above the stake: nothing
-          // landed, an amount that only the controller can add, or a transfer that another
-          // refresh already added.
-          if (!isRefreshBelowMinimumError(error)) throw error;
-          if (pending.transferred) {
-            if (isTopUpInStakeError(error, Number(pending.amount))) {
-              clearPendingDeviceTopUp(key, pending.createdAt);
-            }
-            continue;
-          }
-        }
+        await governance.claimOrRefreshNeuron({
+          neuronId: BigInt(pending.neuronId),
+          by: { NeuronIdOrSubaccount: {} },
+        });
+      } catch (error: unknown) {
+        // The neuron account holds less than the minimum stake above the stake: nothing
+        // landed, an amount that only the controller can add, or a transfer that another
+        // refresh already added.
+        if (!isRefreshBelowMinimumError(error)) throw error;
         if (pending.transferred) {
-          clearPendingDeviceTopUp(key, pending.createdAt);
-          result.refreshed.push(pending);
+          if (isTopUpInStakeError(error, bigIntMul(E8Sn, Number(pending.amount)))) {
+            clearPendingDeviceTopUp(key, pending.createdAt);
+          }
           continue;
         }
-        // Unconfirmed: the device may still sign it. The record dedupes while the ledger
-        // accepts its createdAt; after that window it protects nothing.
-        const age = nowInBigIntNanoSeconds() - BigInt(pending.createdAt);
-        if (age > LEDGER_TRANSACTION_WINDOW_NANOS) clearPendingDeviceTopUp(key, pending.createdAt);
-      } catch (error: unknown) {
-        console.warn('Failed to refresh a pending Ledger device top-up.', error);
       }
+      if (pending.transferred) {
+        clearPendingDeviceTopUp(key, pending.createdAt);
+        result.refreshed.push(pending);
+        continue;
+      }
+      // Unconfirmed: the device may still sign it. The record dedupes while the ledger
+      // accepts its createdAt; after that window it protects nothing.
+      const age = nowInBigIntNanoSeconds() - BigInt(pending.createdAt);
+      if (age > LEDGER_TRANSACTION_WINDOW_NANOS) clearPendingDeviceTopUp(key, pending.createdAt);
+    } catch (error: unknown) {
+      console.warn('Failed to refresh a pending Ledger device top-up.', error);
     }
+  }
 
-    return result;
+  return result;
+};
+
+/**
+ * Runs one recovery pass, or joins the pass that runs. A call with the session after an anonymous
+ * pass runs a second pass when the first ends, so the controller refreshes too. The results of
+ * both passes come back together.
+ */
+export const claimPendingDeviceStakes = (
+  sessionGovernance?: NnsGovernanceCanister,
+): Promise<RecoveredDeviceStakes> => {
+  if (pass !== undefined && (pass.signedIn || sessionGovernance === undefined)) return pass.promise;
+
+  const previous = pass?.promise;
+  const promise = (async () => {
+    const first = await previous;
+    const second = await runPass(sessionGovernance);
+    if (first === undefined) return second;
+    return {
+      claimed: [...first.claimed, ...second.claimed],
+      refreshed: [...first.refreshed, ...second.refreshed],
+    };
   })().finally(() => {
-    pass = undefined;
-  }));
+    if (pass?.promise === promise) pass = undefined;
+  });
+  pass = { promise, signedIn: sessionGovernance !== undefined };
+  return promise;
+};
 
 /**
  * Runs one recovery pass on mount and each time `enabled` turns true. A claimed neuron gets a

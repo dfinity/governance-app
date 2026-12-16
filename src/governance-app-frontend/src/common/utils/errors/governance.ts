@@ -7,8 +7,6 @@ import {
 } from '@icp-sdk/canisters/nns';
 import { t } from 'i18next';
 
-import { ICP_MIN_STAKE_AMOUNT } from '@constants/extra';
-
 // `ErrorType::NeuronAlreadyVoted` in the NNS Governance canister.
 const NEURON_ALREADY_VOTED_ERROR_TYPE = 19;
 
@@ -21,22 +19,40 @@ export const isNeuronAlreadyVotedError = (error: unknown): boolean =>
 // `ErrorType::PreconditionFailed` in the NNS Governance canister.
 const PRECONDITION_FAILED_ERROR_TYPE = 11;
 
-/**
- * Checks for the error of a `claim_or_refresh` from a caller that is not the controller, when the
- * neuron account holds less than the minimum stake (1 ICP) above the stake. The SDK reports the
- * governance answer as `UnrecognizedTypeError` with the response JSON in the message.
- */
-export const isRefreshBelowMinimumError = (error: unknown): boolean =>
-  error instanceof UnrecognizedTypeError &&
-  new RegExp(`"error_type":\\s*${PRECONDITION_FAILED_ERROR_TYPE}\\b`).test(error.message);
+// The governance message of a refused refresh names the minimum stake of the network.
+const REFRESH_BELOW_MINIMUM_MESSAGE =
+  /Only the controller can refresh neuron \d+ unless[^"]*?minimum stake \((\d+) e8s\)/;
 
 /**
- * Checks if a refused refresh shows that a top-up of `amount` ICP is already in the stake. The
- * refusal means that the neuron account holds less than the minimum stake above the stake, so a
- * transfer of at least the minimum stake cannot be outside it.
+ * Returns the minimum stake in e8s from the error of a `claim_or_refresh` by a caller that is not
+ * the controller, when the neuron account holds less than that minimum above the stake. The SDK
+ * reports the governance answer as `UnrecognizedTypeError` with the response JSON in the message.
  */
-export const isTopUpInStakeError = (error: unknown, amount: number): boolean =>
-  isRefreshBelowMinimumError(error) && amount >= ICP_MIN_STAKE_AMOUNT;
+const refusedRefreshMinimumE8s = (error: unknown): bigint | undefined => {
+  if (!(error instanceof UnrecognizedTypeError)) return undefined;
+  if (!new RegExp(`"error_type":\\s*${PRECONDITION_FAILED_ERROR_TYPE}\\b`).test(error.message)) {
+    return undefined;
+  }
+  const match = REFRESH_BELOW_MINIMUM_MESSAGE.exec(error.message);
+  return match ? BigInt(match[1]) : undefined;
+};
+
+/**
+ * Checks for a refresh that governance refused because the caller is not the controller and the
+ * neuron account holds less than the minimum stake above the stake.
+ */
+export const isRefreshBelowMinimumError = (error: unknown): boolean =>
+  refusedRefreshMinimumE8s(error) !== undefined;
+
+/**
+ * Checks if a refused refresh shows that a landed top-up of `amountE8s` is already in the stake.
+ * The account holds less than the minimum stake above the stake, so a transfer of at least that
+ * minimum cannot be outside it.
+ */
+export const isTopUpInStakeError = (error: unknown, amountE8s: bigint): boolean => {
+  const minimumE8s = refusedRefreshMinimumE8s(error);
+  return minimumE8s !== undefined && amountE8s >= minimumE8s;
+};
 
 /**
  * Maps NNS Governance canister errors to user-friendly i18n messages.

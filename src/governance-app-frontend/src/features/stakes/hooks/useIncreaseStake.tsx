@@ -94,7 +94,7 @@ export function useIncreaseStake() {
             by: { NeuronIdOrSubaccount: {} },
           });
         } catch (error: unknown) {
-          if (!isTopUpInStakeError(error, params.amount)) throw error;
+          if (!isTopUpInStakeError(error, amountE8s)) throw error;
         }
       };
 
