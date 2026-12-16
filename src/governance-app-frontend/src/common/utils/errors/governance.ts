@@ -21,7 +21,24 @@ const PRECONDITION_FAILED_ERROR_TYPE = 11;
 
 // The governance message of a refused refresh names the minimum stake of the network.
 const REFRESH_BELOW_MINIMUM_MESSAGE =
-  /Only the controller can refresh neuron \d+ unless[^"]*?minimum stake \((\d+) e8s\)/;
+  /Only the controller can refresh neuron (\d+) unless[^"]*?minimum stake \((\d+) e8s\)/;
+
+const refusedRefreshMatch = (error: unknown): RegExpExecArray | undefined => {
+  if (!(error instanceof UnrecognizedTypeError)) return undefined;
+  if (!new RegExp(`"error_type":\\s*${PRECONDITION_FAILED_ERROR_TYPE}\\b`).test(error.message)) {
+    return undefined;
+  }
+  return REFRESH_BELOW_MINIMUM_MESSAGE.exec(error.message) ?? undefined;
+};
+
+/**
+ * Returns the id of the neuron from the error of a refused refresh. A claim by memo that governance
+ * refuses this way names a neuron that already exists.
+ */
+export const refusedRefreshNeuronId = (error: unknown): bigint | undefined => {
+  const match = refusedRefreshMatch(error);
+  return match ? BigInt(match[1]) : undefined;
+};
 
 /**
  * Returns the minimum stake in e8s from the error of a `claim_or_refresh` by a caller that is not
@@ -29,12 +46,8 @@ const REFRESH_BELOW_MINIMUM_MESSAGE =
  * reports the governance answer as `UnrecognizedTypeError` with the response JSON in the message.
  */
 const refusedRefreshMinimumE8s = (error: unknown): bigint | undefined => {
-  if (!(error instanceof UnrecognizedTypeError)) return undefined;
-  if (!new RegExp(`"error_type":\\s*${PRECONDITION_FAILED_ERROR_TYPE}\\b`).test(error.message)) {
-    return undefined;
-  }
-  const match = REFRESH_BELOW_MINIMUM_MESSAGE.exec(error.message);
-  return match ? BigInt(match[1]) : undefined;
+  const match = refusedRefreshMatch(error);
+  return match ? BigInt(match[2]) : undefined;
 };
 
 /**
