@@ -298,6 +298,26 @@ describe('useClaimPendingDeviceStakes', () => {
     await waitFor(() => expect(mocks.successNotification).toHaveBeenCalledTimes(1));
   });
 
+  it('reloads the neurons after it refreshes an unconfirmed top-up, with no toast', async () => {
+    mocks.readAllPendingDeviceTopUps.mockReturnValue({
+      young: {
+        neuronId: '42',
+        amount: '5',
+        createdAt: Date.now().toString() + '000000',
+        transferred: false,
+      },
+    });
+    mocks.claimOrRefreshNeuron.mockResolvedValue(42n);
+    const { invalidateQueries } = renderClaim();
+
+    await waitFor(() =>
+      expect(invalidateQueries).toHaveBeenCalledWith({
+        queryKey: [QUERY_KEYS.NNS_GOVERNANCE.NEURONS],
+      }),
+    );
+    expect(mocks.successNotification).not.toHaveBeenCalled();
+  });
+
   it('waits until enabled', async () => {
     mocks.readAllPendingDeviceStakes.mockReturnValue({ [DEVICE]: { memo: '7', amount: '25' } });
     const { rerender } = renderHook(({ enabled }) => useClaimPendingDeviceStakes(enabled), {

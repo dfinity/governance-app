@@ -88,4 +88,11 @@ describe('NeuronDetailIncreaseStakeView', () => {
       ),
     );
   });
+
+  it('reports an insufficient balance for a huge amount to a neuron that the session does not control', async () => {
+    topUp('aaaaa-aa', '1e301');
+
+    expect(await screen.findByText('Insufficient balance.')).toBeTruthy();
+    expect(mocks.mutateAsync).not.toHaveBeenCalled();
+  });
 });

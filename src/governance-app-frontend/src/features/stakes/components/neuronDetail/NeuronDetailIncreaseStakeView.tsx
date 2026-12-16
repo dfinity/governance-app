@@ -103,6 +103,11 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
       return;
     }
 
+    if (numericAmount > availableBalance) {
+      setValidationError(t(($) => $.neuronDetailModal.increaseStake.errors.insufficientBalance));
+      return;
+    }
+
     if (!sessionIsController) {
       // The refresh of another caller adds only an amount of at least the network minimum stake.
       if (minimumStakeE8s === undefined) {
@@ -117,11 +122,6 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
         );
         return;
       }
-    }
-
-    if (numericAmount > availableBalance) {
-      setValidationError(t(($) => $.neuronDetailModal.increaseStake.errors.insufficientBalance));
-      return;
     }
 
     if (!accountIdentifier) {

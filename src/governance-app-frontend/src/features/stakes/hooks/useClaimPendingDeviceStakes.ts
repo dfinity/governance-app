@@ -29,8 +29,10 @@ import {
 export type RecoveredDeviceStakes = {
   /** The stakes claimed in this pass. The neuron has no hotkey yet. */
   claimed: Array<{ principal: string; pending: PendingDeviceStake; neuronId: bigint }>;
-  /** The top-ups refreshed in this pass. */
+  /** The confirmed top-ups refreshed in this pass. */
   refreshed: PendingDeviceTopUp[];
+  /** True if any refresh in this pass worked, an unconfirmed top-up included. */
+  anyRefreshed: boolean;
 };
 
 // One pass at a time, shared by every mount.
@@ -53,7 +55,7 @@ const LEDGER_TRANSACTION_WINDOW_NANOS = BigInt(SECONDS_IN_DAY) * BigInt(NANOSECO
 const runPass = async (
   sessionGovernance?: NnsGovernanceCanister,
 ): Promise<RecoveredDeviceStakes> => {
-  const result: RecoveredDeviceStakes = { claimed: [], refreshed: [] };
+  const result: RecoveredDeviceStakes = { claimed: [], refreshed: [], anyRefreshed: false };
 
   for (const [principal, pending] of Object.entries(readAllPendingDeviceStakes())) {
     try {
@@ -76,6 +78,7 @@ const runPass = async (
       // neuron is refreshed too. The session refreshes as the controller of its own neurons,
       // which adds any amount.
       const governance = sessionGovernance ?? (await getAnonymousNnsGovernanceCanister());
+      let refreshWorked = true;
       try {
         await governance.claimOrRefreshNeuron({
           neuronId: BigInt(pending.neuronId),
@@ -95,7 +98,9 @@ const runPass = async (
         // An anonymous refusal cannot rule out a landed transfer that the controller can still
         // add, so the record waits for a signed-in pass.
         if (sessionGovernance === undefined) continue;
+        refreshWorked = false;
       }
+      if (refreshWorked) result.anyRefreshed = true;
       if (pending.transferred) {
         clearPendingDeviceTopUp(key, pending.createdAt);
         result.refreshed.push(pending);
@@ -136,6 +141,7 @@ export const claimPendingDeviceStakes = (
     return {
       claimed: [...first.claimed, ...second.claimed],
       refreshed: [...first.refreshed, ...second.refreshed],
+      anyRefreshed: first.anyRefreshed || second.anyRefreshed,
     };
   })().finally(() => {
     if (pass?.promise === promise) pass = undefined;
@@ -159,28 +165,30 @@ export const useClaimPendingDeviceStakes = (enabled = true): void => {
     if (!enabled) return;
     let active = true;
 
-    void claimPendingDeviceStakes(sessionGovernance).then(({ claimed, refreshed }) => {
-      if (!active || (claimed.length === 0 && refreshed.length === 0)) return;
-      claimed.forEach(({ pending }) =>
-        successNotification({
-          title: t(($) => $.stakeWizardModal.ledgerDevice.recoveredTitle),
-          description: t(($) => $.stakeWizardModal.ledgerDevice.recovered, {
-            amount: pending.amount,
+    void claimPendingDeviceStakes(sessionGovernance).then(
+      ({ claimed, refreshed, anyRefreshed }) => {
+        if (!active || (claimed.length === 0 && !anyRefreshed)) return;
+        claimed.forEach(({ pending }) =>
+          successNotification({
+            title: t(($) => $.stakeWizardModal.ledgerDevice.recoveredTitle),
+            description: t(($) => $.stakeWizardModal.ledgerDevice.recovered, {
+              amount: pending.amount,
+            }),
           }),
-        }),
-      );
-      refreshed.forEach((pending) =>
-        successNotification({
-          title: t(($) => $.neuronDetailModal.increaseStake.ledgerDevice.recoveredTitle),
-          description: t(($) => $.neuronDetailModal.increaseStake.ledgerDevice.recovered, {
-            amount: pending.amount,
+        );
+        refreshed.forEach((pending) =>
+          successNotification({
+            title: t(($) => $.neuronDetailModal.increaseStake.ledgerDevice.recoveredTitle),
+            description: t(($) => $.neuronDetailModal.increaseStake.ledgerDevice.recovered, {
+              amount: pending.amount,
+            }),
           }),
-        }),
-      );
-      queryClient
-        .invalidateQueries({ queryKey: [QUERY_KEYS.NNS_GOVERNANCE.NEURONS] })
-        .catch(failedRefresh);
-    });
+        );
+        queryClient
+          .invalidateQueries({ queryKey: [QUERY_KEYS.NNS_GOVERNANCE.NEURONS] })
+          .catch(failedRefresh);
+      },
+    );
 
     return () => {
       active = false;
