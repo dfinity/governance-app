@@ -234,6 +234,28 @@ describe('useIncreaseStake', () => {
     });
   });
 
+  it('refreshes with the session a neuron that the session controls, after a device transfer', async () => {
+    const { result } = renderIncreaseStake();
+
+    await act(() =>
+      result.current.mutateAsync({
+        ...params,
+        amount: 0.5,
+        signer: DEVICE_SIGNER,
+        sessionIsController: true,
+      }),
+    );
+
+    expect(mocks.deviceLedger.transfer).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: 50_000_000n }),
+    );
+    expect(mocks.iiGovernance.claimOrRefreshNeuron).toHaveBeenCalledWith({
+      neuronId: 42n,
+      by: { NeuronIdOrSubaccount: {} },
+    });
+    expect(mocks.anonymousGovernance.claimOrRefreshNeuron).not.toHaveBeenCalled();
+  });
+
   it('keeps the createdAt of a cancelled device top-up across a view unmount', async () => {
     // The dialog is cancelled before the device answers; the transfer never ran.
     mocks.runApprovedDeviceCall.mockRejectedValueOnce(new DeviceActionCancelledError());

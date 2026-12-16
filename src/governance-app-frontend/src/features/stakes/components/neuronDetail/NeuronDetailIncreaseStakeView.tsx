@@ -19,10 +19,11 @@ import { AmountInput } from '@components/AmountInput';
 import { Button } from '@components/button';
 import { Label } from '@components/Label';
 import { Spinner } from '@components/Spinner';
-import { E8Sn, ICP_TRANSACTION_FEE } from '@constants/extra';
+import { E8Sn, ICP_MIN_STAKE_AMOUNT, ICP_TRANSACTION_FEE } from '@constants/extra';
 import { useIcpLedgerAccountBalance } from '@hooks/icpLedger';
 import { useIcpPrice } from '@hooks/tickers';
 import { isDeviceActionCancelled } from '@hooks/useDeviceAction';
+import { useInternetIdentity } from '@hooks/useInternetIdentity';
 import { bigIntDiv } from '@utils/bigInt';
 import { mapCanisterError } from '@utils/errors';
 import { getNeuronStakeAfterFeesE8s } from '@utils/neuron';
@@ -66,6 +67,10 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
   const currentStake = bigIntDiv(getNeuronStakeAfterFeesE8s(neuron), E8Sn);
 
   const accountIdentifier = neuron.fullNeuron?.accountIdentifier;
+  const { identity } = useInternetIdentity();
+  // Governance adds less than the minimum stake only on a refresh by the controller.
+  const sessionIsController =
+    nonNullish(identity) && neuron.fullNeuron?.controller === identity.getPrincipal().toText();
 
   const { mutateAsync, isPending, variables } = useIncreaseStake();
   // A device top-up whose refresh failed in an earlier view: refresh it now, no balance needed.
@@ -96,6 +101,15 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
       return;
     }
 
+    if (!sessionIsController && numericAmount < ICP_MIN_STAKE_AMOUNT) {
+      setValidationError(
+        t(($) => $.neuronDetailModal.increaseStake.errors.amountBelowMinimum, {
+          min: ICP_MIN_STAKE_AMOUNT,
+        }),
+      );
+      return;
+    }
+
     if (numericAmount > availableBalance) {
       setValidationError(t(($) => $.neuronDetailModal.increaseStake.errors.insufficientBalance));
       return;
@@ -121,6 +135,7 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
         fromSubAccount,
         selectedAccountId: resolvedAccountId,
         signer: getAccountSigner(selectedAccount),
+        sessionIsController,
       });
 
       successNotification({

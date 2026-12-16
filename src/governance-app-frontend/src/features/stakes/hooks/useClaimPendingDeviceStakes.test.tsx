@@ -185,6 +185,27 @@ describe('useClaimPendingDeviceStakes', () => {
     expect(mocks.successNotification).not.toHaveBeenCalled();
   });
 
+  it('keeps a transferred top-up and drops an old unconfirmed one when the refresh adds nothing', async () => {
+    const now = BigInt(Date.now()) * 1_000_000n;
+    const twoDays = 2n * 24n * 60n * 60n * 1_000_000_000n;
+    const old = (now - twoDays).toString();
+    mocks.readAllPendingDeviceTopUps.mockReturnValue({
+      small: { neuronId: '42', amount: '0.5', createdAt: '1', transferred: true },
+      old: { neuronId: '43', amount: '6', createdAt: old, transferred: false },
+    });
+    mocks.claimOrRefreshNeuron.mockRejectedValue(
+      new UnrecognizedTypeError(
+        'Unrecognized ClaimOrRefresh error in {"command":[{"Error":{"error_message":"Only the controller can refresh neuron 42","error_type":11}}]}',
+      ),
+    );
+    renderClaim();
+
+    await waitFor(() => expect(mocks.clearPendingDeviceTopUp).toHaveBeenCalledWith('old', old));
+    expect(mocks.clearPendingDeviceTopUp).not.toHaveBeenCalledWith('small', expect.anything());
+    expect(console.warn).not.toHaveBeenCalled();
+    expect(mocks.successNotification).not.toHaveBeenCalled();
+  });
+
   it('waits until enabled', async () => {
     mocks.readAllPendingDeviceStakes.mockReturnValue({ [DEVICE]: { memo: '7', amount: '25' } });
     const { rerender } = renderHook(({ enabled }) => useClaimPendingDeviceStakes(enabled), {

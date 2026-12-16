@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { NANOSECONDS_IN_SECOND, SECONDS_IN_DAY } from '@constants/extra';
+import { isRefreshBelowMinimumError } from '@utils/errors/governance';
 import { successNotification } from '@utils/notification';
 import { failedRefresh, QUERY_KEYS } from '@utils/query';
 import { getAnonymousNnsGovernanceCanister } from '@common/canisters';
@@ -66,14 +67,24 @@ export const claimPendingDeviceStakes = (): Promise<RecoveredDeviceStakes> =>
 
     for (const [key, pending] of Object.entries(readAllPendingDeviceTopUps())) {
       try {
-        // The refresh is harmless when nothing landed. An unconfirmed transfer may have
-        // reached the ledger right before a reload, so its neuron is refreshed too.
+        // An unconfirmed transfer may have reached the ledger right before a reload, so its
+        // neuron is refreshed too.
         const governance = await getAnonymousNnsGovernanceCanister();
-        await governance.claimOrRefreshNeuron({
-          neuronId: BigInt(pending.neuronId),
-          by: { NeuronIdOrSubaccount: {} },
-        });
+        let added = true;
+        try {
+          await governance.claimOrRefreshNeuron({
+            neuronId: BigInt(pending.neuronId),
+            by: { NeuronIdOrSubaccount: {} },
+          });
+        } catch (error: unknown) {
+          // The neuron account holds less than the minimum stake above the stake: nothing
+          // landed, or an amount that only the controller can add.
+          if (!isRefreshBelowMinimumError(error)) throw error;
+          added = false;
+        }
         if (pending.transferred) {
+          // A transfer that is not in the stake yet keeps its record for the next pass.
+          if (!added) continue;
           clearPendingDeviceTopUp(key, pending.createdAt);
           result.refreshed.push(pending);
           continue;

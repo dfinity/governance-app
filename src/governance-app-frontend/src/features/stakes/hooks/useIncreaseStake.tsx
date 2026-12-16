@@ -35,6 +35,11 @@ type IncreaseStakeParams = {
   selectedAccountId: string;
   /** Who signs the transfer. The source account decides. Defaults to the Internet Identity session. */
   signer?: Signer;
+  /**
+   * True if the Internet Identity principal controls the neuron. Governance adds an increase
+   * below the minimum stake (1 ICP) only on a refresh by the controller.
+   */
+  sessionIsController?: boolean;
 };
 
 // The device top-ups are keyed by their parameters, so the same top-up sent again from any
@@ -53,8 +58,9 @@ const deviceTopUpKey = ({ signer, accountIdentifier, amount }: IncreaseStakePara
  * 2. Call claimOrRefreshNeuron to update the cached stake.
  *
  * A Ledger device account signs the transfer on the device, behind the approval dialog. The
- * device cannot sign `claim_or_refresh`, so the refresh goes through the anonymous governance
- * canister. The target neuron can belong to the session or to a device.
+ * device cannot sign `claim_or_refresh`. So the session refreshes a neuron that it controls, and
+ * the anonymous governance canister refreshes any other neuron. The target neuron can belong to
+ * the session or to a device.
  */
 export function useIncreaseStake() {
   const { t } = useTranslation();
@@ -138,9 +144,12 @@ export function useIncreaseStake() {
           });
         }
 
-        // Step 2: the device cannot sign `claim_or_refresh`. Anyone can refresh a neuron by id.
-        const anonymousGovernance = await getAnonymousNnsGovernanceCanister();
-        await anonymousGovernance.claimOrRefreshNeuron({
+        // Step 2: the device cannot sign `claim_or_refresh`. Anyone can refresh a neuron by id,
+        // but only the controller can add less than the minimum stake.
+        const refreshGovernance = params.sessionIsController
+          ? governanceCanister
+          : await getAnonymousNnsGovernanceCanister();
+        await refreshGovernance.claimOrRefreshNeuron({
           neuronId: params.neuronId,
           by: { NeuronIdOrSubaccount: {} },
         });
