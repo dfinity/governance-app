@@ -177,6 +177,35 @@ describe('NeuronDetailIncreaseStakeView', () => {
     await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalledTimes(1));
   });
 
+  it('sends nothing when the view unmounts during the balance check', async () => {
+    let answer!: (balance: bigint) => void;
+    mocks.accountBalance.mockReturnValue(
+      new Promise<bigint>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const { unmount } = render(
+      <NeuronDetailIncreaseStakeView
+        neuron={mockNeuron({
+          fullNeuron: { controller: 'aaaaa-aa', accountIdentifier: 'neuron-account' },
+        })}
+        onSuccess={vi.fn()}
+        onProcessingChange={vi.fn()}
+      />,
+    );
+    fireEvent.change(screen.getByTestId('increase-stake-amount-input'), {
+      target: { value: '2' },
+    });
+    fireEvent.click(screen.getByTestId('increase-stake-confirm-btn'));
+    await waitFor(() => expect(mocks.accountBalance).toHaveBeenCalled());
+
+    unmount();
+    answer(0n);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(mocks.mutateAsync).not.toHaveBeenCalled();
+  });
+
   it('reports an insufficient balance for a huge amount to a neuron that the session does not control', async () => {
     topUp('aaaaa-aa', '1e301');
 

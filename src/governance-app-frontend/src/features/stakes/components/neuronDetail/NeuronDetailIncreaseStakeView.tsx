@@ -1,7 +1,7 @@
 import type { NeuronInfo } from '@icp-sdk/canisters/nns';
 import { nonNullish } from '@dfinity/utils';
 import { AlertTriangle, Info } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AccountSelect } from '@features/accounts/components/AccountSelect';
@@ -49,6 +49,14 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
   const [selectedAccount, setSelectedAccount] = useState<Account | undefined>();
   const [validationError, setValidationError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // False after the view unmounts, for example when the user leaves during the balance check.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const { icpPrice, formatFiat } = useIcpPrice();
 
@@ -162,6 +170,7 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
         setIsChecking(false);
         onProcessingChange(false);
       }
+      if (!mountedRef.current) return;
       if (requiredE8s === undefined) {
         setValidationError(t(($) => $.neuronDetailModal.increaseStake.errors.failed));
         return;
