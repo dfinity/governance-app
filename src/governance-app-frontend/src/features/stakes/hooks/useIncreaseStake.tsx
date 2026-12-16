@@ -16,6 +16,7 @@ import { useInternetIdentity } from '@hooks/useInternetIdentity';
 import { bigIntMul } from '@utils/bigInt';
 import { isCertifiedRejectError } from '@utils/errors';
 import { duplicateTransferOf } from '@utils/errors/duplicateTransfer';
+import { isTopUpInStakeError } from '@utils/errors/governance';
 import { failedRefresh, QUERY_KEYS } from '@utils/query';
 import { getAnonymousNnsGovernanceCanister, getIcpLedgerCanister } from '@common/canisters';
 import { runApprovedDeviceCall } from '@common/ledger/approvedDeviceCall';
@@ -66,7 +67,8 @@ export function useIncreaseStake() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { identity } = useInternetIdentity();
-  const { canister: governanceCanister } = useNnsGovernance();
+  const { canister: governanceCanister, authenticated: isGovernanceAuthenticated } =
+    useNnsGovernance();
   const { canister: ledgerCanister } = useIcpLedger();
 
   // Keep the createdAt value for retry purposes (used for deduplication at the ledger level)
@@ -77,6 +79,24 @@ export function useIncreaseStake() {
       if (!governanceCanister || !ledgerCanister || !identity) {
         throw new Error(t(($) => $.neuronDetailModal.increaseStake.errors.failed));
       }
+      // While the session agent is rebuilt, the client is anonymous and cannot add less than the
+      // minimum stake. Stop before the transfer.
+      if (params.sessionIsController && !isGovernanceAuthenticated) {
+        throw new Error(t(($) => $.neuronDetailModal.increaseStake.errors.failed));
+      }
+
+      // A refused refresh after a landed transfer of at least the minimum stake is a refresh
+      // that another call already did.
+      const refresh = async (canister: typeof governanceCanister) => {
+        try {
+          await canister.claimOrRefreshNeuron({
+            neuronId: params.neuronId,
+            by: { NeuronIdOrSubaccount: {} },
+          });
+        } catch (error: unknown) {
+          if (!isTopUpInStakeError(error, params.amount)) throw error;
+        }
+      };
 
       const signer = params.signer ?? II_SIGNER;
       const amountE8s = bigIntMul(E8Sn, params.amount);
@@ -149,10 +169,7 @@ export function useIncreaseStake() {
         const refreshGovernance = params.sessionIsController
           ? governanceCanister
           : await getAnonymousNnsGovernanceCanister();
-        await refreshGovernance.claimOrRefreshNeuron({
-          neuronId: params.neuronId,
-          by: { NeuronIdOrSubaccount: {} },
-        });
+        await refresh(refreshGovernance);
         clearPendingDeviceTopUp(key, pending.createdAt);
       } else {
         // Step 1: Transfer ICP to the neuron's account identifier
@@ -171,10 +188,7 @@ export function useIncreaseStake() {
         }
 
         // Step 2: Refresh the neuron to update the cached stake
-        await governanceCanister.claimOrRefreshNeuron({
-          neuronId: params.neuronId,
-          by: { NeuronIdOrSubaccount: {} },
-        });
+        await refresh(governanceCanister);
       }
 
       // Reset createdAt only after the full flow succeeds

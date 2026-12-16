@@ -1,3 +1,4 @@
+import type { NnsGovernanceCanister } from '@icp-sdk/canisters/nns';
 import { Principal } from '@icp-sdk/core/principal';
 import { nowInBigIntNanoSeconds } from '@dfinity/utils';
 import { useQueryClient } from '@tanstack/react-query';
@@ -5,7 +6,8 @@ import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { NANOSECONDS_IN_SECOND, SECONDS_IN_DAY } from '@constants/extra';
-import { isRefreshBelowMinimumError } from '@utils/errors/governance';
+import { useNnsGovernance } from '@hooks/governance';
+import { isRefreshBelowMinimumError, isTopUpInStakeError } from '@utils/errors/governance';
 import { successNotification } from '@utils/notification';
 import { failedRefresh, QUERY_KEYS } from '@utils/query';
 import { getAnonymousNnsGovernanceCanister } from '@common/canisters';
@@ -46,7 +48,9 @@ const LEDGER_TRANSACTION_WINDOW_NANOS = BigInt(SECONDS_IN_DAY) * BigInt(NANOSECO
  * claim reads the sub-account. A stake record whose sub-account holds no ICP is forgotten. A
  * failed call keeps its record for the next pass.
  */
-export const claimPendingDeviceStakes = (): Promise<RecoveredDeviceStakes> =>
+export const claimPendingDeviceStakes = (
+  sessionGovernance?: NnsGovernanceCanister,
+): Promise<RecoveredDeviceStakes> =>
   (pass ??= (async () => {
     const result: RecoveredDeviceStakes = { claimed: [], refreshed: [] };
 
@@ -68,9 +72,9 @@ export const claimPendingDeviceStakes = (): Promise<RecoveredDeviceStakes> =>
     for (const [key, pending] of Object.entries(readAllPendingDeviceTopUps())) {
       try {
         // An unconfirmed transfer may have reached the ledger right before a reload, so its
-        // neuron is refreshed too.
-        const governance = await getAnonymousNnsGovernanceCanister();
-        let added = true;
+        // neuron is refreshed too. The session refreshes as the controller of its own neurons,
+        // which adds any amount.
+        const governance = sessionGovernance ?? (await getAnonymousNnsGovernanceCanister());
         try {
           await governance.claimOrRefreshNeuron({
             neuronId: BigInt(pending.neuronId),
@@ -78,13 +82,17 @@ export const claimPendingDeviceStakes = (): Promise<RecoveredDeviceStakes> =>
           });
         } catch (error: unknown) {
           // The neuron account holds less than the minimum stake above the stake: nothing
-          // landed, or an amount that only the controller can add.
+          // landed, an amount that only the controller can add, or a transfer that another
+          // refresh already added.
           if (!isRefreshBelowMinimumError(error)) throw error;
-          added = false;
+          if (pending.transferred) {
+            if (isTopUpInStakeError(error, Number(pending.amount))) {
+              clearPendingDeviceTopUp(key, pending.createdAt);
+            }
+            continue;
+          }
         }
         if (pending.transferred) {
-          // A transfer that is not in the stake yet keeps its record for the next pass.
-          if (!added) continue;
           clearPendingDeviceTopUp(key, pending.createdAt);
           result.refreshed.push(pending);
           continue;
@@ -111,12 +119,14 @@ export const claimPendingDeviceStakes = (): Promise<RecoveredDeviceStakes> =>
 export const useClaimPendingDeviceStakes = (enabled = true): void => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const { canister, authenticated } = useNnsGovernance();
+  const sessionGovernance = authenticated ? canister : undefined;
 
   useEffect(() => {
     if (!enabled) return;
     let active = true;
 
-    void claimPendingDeviceStakes().then(({ claimed, refreshed }) => {
+    void claimPendingDeviceStakes(sessionGovernance).then(({ claimed, refreshed }) => {
       if (!active || (claimed.length === 0 && refreshed.length === 0)) return;
       claimed.forEach(({ pending }) =>
         successNotification({
@@ -142,5 +152,5 @@ export const useClaimPendingDeviceStakes = (enabled = true): void => {
     return () => {
       active = false;
     };
-  }, [enabled, queryClient, t]);
+  }, [enabled, queryClient, sessionGovernance, t]);
 };

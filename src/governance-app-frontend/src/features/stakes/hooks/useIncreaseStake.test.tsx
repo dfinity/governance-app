@@ -6,6 +6,7 @@ import {
   TxDuplicateError,
   TxTooOldError,
 } from '@icp-sdk/canisters/ledger/icp';
+import { UnrecognizedTypeError } from '@icp-sdk/canisters/nns';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -36,6 +37,7 @@ const mocks = vi.hoisted(() => ({
   runOnDevice: vi.fn(),
   runApprovedDeviceCall: vi.fn(),
   analyticsEvent: vi.fn(),
+  authenticated: true,
 }));
 
 vi.mock('@common/canisters', () => ({
@@ -69,7 +71,11 @@ vi.mock('@dfinity/utils', async (importOriginal) => ({
   nowInBigIntNanoSeconds: () => BigInt(++clock),
 }));
 vi.mock('@hooks/governance', () => ({
-  useNnsGovernance: () => ({ canister: mocks.iiGovernance, ready: true, authenticated: true }),
+  useNnsGovernance: () => ({
+    canister: mocks.iiGovernance,
+    ready: true,
+    authenticated: mocks.authenticated,
+  }),
 }));
 vi.mock('@hooks/icpLedger', () => ({
   useIcpLedger: () => ({ canister: mocks.iiLedger, ready: true, authenticated: true }),
@@ -118,6 +124,7 @@ const flush = () =>
 describe('useIncreaseStake', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    mocks.authenticated = true;
     pendingTopUps.clear();
     clearDeviceApprovals();
     mocks.getIcpLedgerCanister.mockResolvedValue(mocks.deviceLedger);
@@ -254,6 +261,33 @@ describe('useIncreaseStake', () => {
       by: { NeuronIdOrSubaccount: {} },
     });
     expect(mocks.anonymousGovernance.claimOrRefreshNeuron).not.toHaveBeenCalled();
+  });
+
+  it('transfers nothing for a controller refresh while the session client is anonymous', async () => {
+    mocks.authenticated = false;
+    const { result } = renderIncreaseStake();
+
+    await expect(
+      act(() =>
+        result.current.mutateAsync({ ...params, signer: DEVICE_SIGNER, sessionIsController: true }),
+      ),
+    ).rejects.toThrow();
+    expect(mocks.deviceLedger.transfer).not.toHaveBeenCalled();
+    expect(mocks.iiLedger.transfer).not.toHaveBeenCalled();
+  });
+
+  it('succeeds when the refresh shows that a landed top-up is already in the stake', async () => {
+    mocks.anonymousGovernance.claimOrRefreshNeuron.mockRejectedValue(
+      new UnrecognizedTypeError(
+        'Unrecognized ClaimOrRefresh error in {"command":[{"Error":{"error_message":"Only the controller can refresh neuron 42","error_type":11}}]}',
+      ),
+    );
+    const { result } = renderIncreaseStake();
+
+    await act(() => result.current.mutateAsync({ ...params, signer: DEVICE_SIGNER }));
+
+    expect(mocks.anonymousGovernance.claimOrRefreshNeuron).toHaveBeenCalled();
+    expect(pendingTopUps.size).toBe(0);
   });
 
   it('keeps the createdAt of a cancelled device top-up across a view unmount', async () => {

@@ -7,6 +7,8 @@ import {
 } from '@icp-sdk/canisters/nns';
 import { t } from 'i18next';
 
+import { ICP_MIN_STAKE_AMOUNT } from '@constants/extra';
+
 // `ErrorType::NeuronAlreadyVoted` in the NNS Governance canister.
 const NEURON_ALREADY_VOTED_ERROR_TYPE = 19;
 
@@ -27,6 +29,14 @@ const PRECONDITION_FAILED_ERROR_TYPE = 11;
 export const isRefreshBelowMinimumError = (error: unknown): boolean =>
   error instanceof UnrecognizedTypeError &&
   new RegExp(`"error_type":\\s*${PRECONDITION_FAILED_ERROR_TYPE}\\b`).test(error.message);
+
+/**
+ * Checks if a refused refresh shows that a top-up of `amount` ICP is already in the stake. The
+ * refusal means that the neuron account holds less than the minimum stake above the stake, so a
+ * transfer of at least the minimum stake cannot be outside it.
+ */
+export const isTopUpInStakeError = (error: unknown, amount: number): boolean =>
+  isRefreshBelowMinimumError(error) && amount >= ICP_MIN_STAKE_AMOUNT;
 
 /**
  * Maps NNS Governance canister errors to user-friendly i18n messages.
