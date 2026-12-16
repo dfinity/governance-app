@@ -15,11 +15,6 @@ import { LandingProposals } from './LandingProposals';
 
 const mocks = vi.hoisted(() => ({
   proposals: [] as ProposalInfo[],
-  nextPage: [] as ProposalInfo[],
-  hasNextPage: false,
-  isFetching: false,
-  isFetchNextPageError: false,
-  fetchNextPage: vi.fn(),
   isPending: false,
   isError: false,
   nonConstructive: { abusive: [] as bigint[], non_actionable: [] as bigint[] },
@@ -52,17 +47,15 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }));
 
-vi.mock('@hooks/governance', () => ({
-  useGovernanceProposals: () => ({
-    data: {
-      pages: [mocks.proposals, mocks.nextPage].map((proposals) => ({ response: { proposals } })),
-    },
-    hasNextPage: mocks.hasNextPage,
-    isFetchNextPageError: mocks.isFetchNextPageError,
-    fetchNextPage: mocks.fetchNextPage,
+vi.mock('@hooks/governance', () => ({ useNnsGovernance: () => ({ ready: true }) }));
+
+// The spam filter has its own mock, so this mock serves only the proposals.
+vi.mock('@hooks/useQueryThenUpdateCall', () => ({
+  useQueryThenUpdateCall: () => ({
+    data: mocks.isPending || mocks.isError ? undefined : { response: mocks.proposals },
     isPending: mocks.isPending,
     isError: mocks.isError,
-    isFetching: mocks.isFetching,
+    isFetching: false,
   }),
 }));
 
@@ -94,9 +87,8 @@ const proposal = (id: bigint, topic: Topic, status = ProposalStatus.Open): Propo
 const queryClient = new QueryClient();
 const refetchQueries = vi.spyOn(queryClient, 'refetchQueries').mockResolvedValue();
 
-const section = () => <LandingProposals stats={<p>stats</p>} />;
 const renderSection = () =>
-  render(section(), {
+  render(<LandingProposals stats={<p>stats</p>} />, {
     wrapper: ({ children }) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     ),
@@ -112,11 +104,6 @@ const topicHeadings = () =>
 describe('LandingProposals', () => {
   beforeEach(() => {
     mocks.proposals = [];
-    mocks.nextPage = [];
-    mocks.hasNextPage = false;
-    mocks.isFetching = false;
-    mocks.isFetchNextPageError = false;
-    mocks.fetchNextPage.mockClear();
     mocks.isPending = false;
     mocks.isError = false;
     mocks.nonConstructive = { abusive: [], non_actionable: [] };
@@ -198,7 +185,7 @@ describe('LandingProposals', () => {
     renderSection();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
-    expect(refetchedKeys()).toEqual([QUERY_KEYS.NNS_GOVERNANCE.PROPOSALS]);
+    expect(refetchedKeys()).toEqual([QUERY_KEYS.NNS_GOVERNANCE.ALL_PROPOSALS]);
   });
 
   it('shows the outcome of a proposal that a majority decided before its deadline', () => {
@@ -214,49 +201,6 @@ describe('LandingProposals', () => {
     );
     expect(screen.getByText('Adopted')).toBeTruthy();
     expect(screen.getByText('Rejected')).toBeTruthy();
-  });
-
-  it('loads every page before it counts the proposals of all pages', () => {
-    mocks.proposals = [proposal(12n, Topic.Governance)];
-    mocks.hasNextPage = true;
-
-    const { rerender } = renderSection();
-
-    expect(mocks.fetchNextPage).toHaveBeenCalled();
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Proposals open for voting');
-
-    mocks.nextPage = [proposal(11n, Topic.Governance)];
-    mocks.hasNextPage = false;
-    rerender(section());
-
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(
-      '2 proposals are open for voting',
-    );
-  });
-
-  it('loads the next page when a refetch ends', () => {
-    mocks.proposals = [proposal(12n, Topic.Governance)];
-    mocks.hasNextPage = true;
-    mocks.isFetching = true;
-
-    const { rerender } = renderSection();
-
-    expect(mocks.fetchNextPage).not.toHaveBeenCalled();
-
-    mocks.isFetching = false;
-    rerender(section());
-
-    expect(mocks.fetchNextPage).toHaveBeenCalledTimes(1);
-  });
-
-  it('stops loading pages after a page fails', () => {
-    mocks.proposals = [proposal(12n, Topic.Governance)];
-    mocks.hasNextPage = true;
-    mocks.isFetchNextPageError = true;
-
-    renderSection();
-
-    expect(mocks.fetchNextPage).not.toHaveBeenCalled();
   });
 
   it('opens the proposal page and tracks the click', () => {

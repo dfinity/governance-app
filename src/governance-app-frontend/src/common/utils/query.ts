@@ -21,6 +21,7 @@ const NNS_GOVERNANCE = {
   PROPOSAL: 'nnsGovernanceProposal',
   PROPOSAL_LIVE_TALLY: 'nnsGovernanceProposalLiveTally',
   PROPOSALS: 'nnsGovernanceProposals',
+  ALL_PROPOSALS: 'nnsGovernanceAllProposals',
 };
 
 const ICP_INDEX = {

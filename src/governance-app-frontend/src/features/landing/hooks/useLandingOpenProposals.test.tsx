@@ -11,15 +11,14 @@ const mocks = vi.hoisted(() => ({
   certifiedRead: vi.fn(),
 }));
 
-vi.mock('@hooks/governance', () => ({
-  useGovernanceProposals: () => ({
-    data: { pages: [{ response: { proposals: [{ id: 12n } as ProposalInfo] } }] },
-    hasNextPage: false,
-    isFetchNextPageError: false,
-    fetchNextPage: vi.fn(),
-    isPending: false,
-    isError: false,
-    isFetching: false,
+vi.mock('@hooks/governance', () => ({ useNnsGovernance: () => ({ ready: true }) }));
+
+vi.mock('@common/queries/governance', () => ({
+  allOpenProposalsRequest: () => ({}),
+  allProposalsQuery: () => ({
+    queryKey: ['proposals'],
+    queryFn: async () => [{ id: 12n } as ProposalInfo],
+    updateFn: async () => [{ id: 12n } as ProposalInfo],
   }),
 }));
 

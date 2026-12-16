@@ -9,6 +9,7 @@ import { ensureInitialized } from '@common/auth/internetIdentity';
 import { addressBookQuery } from './addressBook';
 import {
   allOpenProposalsRequest,
+  allProposalsQuery,
   governanceMetricsQuery,
   governanceNeuronsQuery,
   governanceProposalsQuery,
@@ -154,15 +155,5 @@ export const prefetchVotingRoute = async (
 };
 
 /** The open proposals of the landing page. The visitor has no session, so the call is anonymous. */
-export const prefetchLandingRoute = (queryClient: QueryClient) => {
-  const request = allOpenProposalsRequest();
-
-  prefetchCertifiedInfiniteQuery(
-    queryClient,
-    governanceProposalsQuery({ request, principal: undefined }),
-    {
-      initialPageParam: PROPOSALS_INITIAL_PAGE_PARAM,
-      getNextPageParam: proposalsNextPageParam(request),
-    },
-  );
-};
+export const prefetchLandingRoute = (queryClient: QueryClient) =>
+  prefetchCertifiedQuery(queryClient, allProposalsQuery(allOpenProposalsRequest()));
