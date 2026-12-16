@@ -1,4 +1,5 @@
 pub mod cache;
+pub mod daily_history;
 pub mod month_history;
 mod time;
 pub mod xrc_client;
@@ -6,10 +7,14 @@ pub mod xrc_client;
 #[cfg(test)]
 mod tests;
 
+use std::cell::Cell;
 use std::time::Duration;
 
 use cache::{CachedRate, FiatExchangeRate, IcpExchangeRateResponse};
+use candid::CandidType;
+use daily_history::{DailyRate, DailyRatePair, MissingDailyRate};
 use month_history::PastMonthRate;
+use serde::Deserialize;
 use xrc_client::{Asset, AssetClass, GetExchangeRateRequest};
 
 const UPDATE_INTERVAL: Duration = Duration::from_secs(300); // 5 minutes
@@ -18,6 +23,12 @@ const UPDATE_INTERVAL: Duration = Duration::from_secs(300); // 5 minutes
 const FIAT_UPDATE_INTERVAL: Duration = Duration::from_secs(ONE_HOUR_SECS);
 /// How often the canister tries again to fetch the rates that the month history misses.
 const MONTH_HISTORY_GAP_FILL_INTERVAL: Duration = Duration::from_secs(ONE_DAY_SECS);
+/// How often the canister tries again to fetch the rates that the daily history misses.
+/// The XRC can have no forex rate yet for today, so the canister checks more than once a day.
+const DAILY_HISTORY_GAP_FILL_INTERVAL: Duration = Duration::from_secs(6 * ONE_HOUR_SECS);
+/// The most rates that one daily history batch fetches.
+/// A batch keeps a call context open, so a small batch lets a canister stop in minutes.
+const DAILY_HISTORY_BATCH_SIZE: usize = 20;
 const ONE_DAY_SECS: u64 = 86_400;
 const ONE_HOUR_SECS: u64 = 3_600;
 /// The history includes the one-day-ago rate only if it is at most this much older than one day.
@@ -29,6 +40,28 @@ const BACKFILL_HOURS: u64 = 23;
 /// Fiat currencies with a cached USD exchange rate.
 const SUPPORTED_FIAT_SYMBOLS: [&str; 7] = ["EUR", "GBP", "CHF", "JPY", "CNY", "CAD", "AUD"];
 
+thread_local! {
+    static IS_FILLING_DAILY_HISTORY: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The days of the daily rates to list.
+#[derive(CandidType, Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct ListDailyExchangeRatesRequest {
+    /// The list includes each day whose 00:00 UTC is at or after this time.
+    pub from_timestamp_seconds: u64,
+    /// The list includes each day whose 00:00 UTC is before this time.
+    pub to_timestamp_seconds: u64,
+    /// An ISO 4217 code from `SUPPORTED_FIAT_SYMBOLS`, e.g. "EUR".
+    /// Without it, the list has only the ICP/USD rates.
+    pub fiat_symbol: Option<String>,
+}
+
+#[derive(CandidType, Clone, Debug, Deserialize, PartialEq, Eq)]
+pub enum ListDailyExchangeRatesResponse {
+    Ok(Vec<DailyRate>),
+    UnsupportedFiatSymbol { symbol: String },
+}
+
 /// Called from `init` and `post_upgrade` to kick off periodic exchange-rate fetching.
 pub fn init_exchange_rate_timer() {
     ic_cdk_timers::set_timer(Duration::ZERO, async {
@@ -36,9 +69,11 @@ pub fn init_exchange_rate_timer() {
         // The history lives on the heap, so it is empty after `init` and `post_upgrade`.
         backfill_rate_history().await;
         fill_month_history_gaps().await;
+        fill_daily_history_gaps().await;
     });
     ic_cdk_timers::set_timer_interval(UPDATE_INTERVAL, update_icp_to_usd_exchange_rate);
     ic_cdk_timers::set_timer_interval(MONTH_HISTORY_GAP_FILL_INTERVAL, fill_month_history_gaps);
+    ic_cdk_timers::set_timer_interval(DAILY_HISTORY_GAP_FILL_INTERVAL, fill_daily_history_gaps);
     ic_cdk_timers::set_timer(Duration::ZERO, update_fiat_exchange_rates());
     ic_cdk_timers::set_timer_interval(FIAT_UPDATE_INTERVAL, update_fiat_exchange_rates);
 }
@@ -57,6 +92,30 @@ pub fn list_icp_to_usd_past_month_rates() -> Vec<PastMonthRate> {
 
 pub fn list_usd_to_fiat_exchange_rates() -> Vec<FiatExchangeRate> {
     cache::list_cached_fiat_rates()
+}
+
+pub fn list_daily_exchange_rates(
+    request: ListDailyExchangeRatesRequest,
+) -> ListDailyExchangeRatesResponse {
+    let ListDailyExchangeRatesRequest {
+        from_timestamp_seconds,
+        to_timestamp_seconds,
+        fiat_symbol,
+    } = request;
+
+    if let Some(symbol) = &fiat_symbol {
+        if !SUPPORTED_FIAT_SYMBOLS.contains(&symbol.as_str()) {
+            return ListDailyExchangeRatesResponse::UnsupportedFiatSymbol {
+                symbol: symbol.clone(),
+            };
+        }
+    }
+
+    ListDailyExchangeRatesResponse::Ok(daily_history::list_rates(
+        from_timestamp_seconds,
+        to_timestamp_seconds,
+        fiat_symbol.as_deref(),
+    ))
 }
 
 #[cfg(feature = "testnet")]
@@ -142,6 +201,140 @@ async fn fill_month_history_gaps() {
         if let Some(rate) = month_history_rate {
             month_history::add_rate(&rate);
         }
+    }
+}
+
+/// Fetches the rates that the daily history misses, one batch for each timer run.
+/// The first fill fetches the rates of each day since 1 January 2025, so it takes many batches.
+async fn fill_daily_history_gaps() {
+    if fill_daily_history_batch().await {
+        ic_cdk_timers::set_timer(Duration::ZERO, fill_daily_history_gaps());
+    }
+}
+
+/// One rate that a daily history batch fetches.
+#[derive(Clone, Copy, Debug)]
+enum DailyHistoryFetch {
+    /// A final rate that the history misses.
+    Missing(MissingDailyRate),
+    /// The non-final USD/fiat rate of a day in the delay window.
+    NonFinal {
+        day_start_seconds: u64,
+        symbol: &'static str,
+    },
+}
+
+/// Fetches up to `DAILY_HISTORY_BATCH_SIZE` rates for the daily history.
+/// The non-final USD/fiat rates of the days in the delay window come first. A failed fetch of
+/// such a rate keeps the previous rate, and the next run tries again.
+/// Then come the rates that the history misses, newest day first. A failed fetch of a missing
+/// rate is tried again after a retry delay, which doubles after each failure.
+/// A batch that starts while another batch is in progress returns at once.
+/// Returns `true` if the batch was full and stored a rate or fetched a non-final rate, so that
+/// the next batch can start at once. A non-final rate is not fetched again in the same run, so
+/// failed non-final fetches do not block the missing rates. A batch of failed missing rates
+/// leaves the next try to the next interval.
+async fn fill_daily_history_batch() -> bool {
+    let Some(_guard) = DailyHistoryFillGuard::acquire() else {
+        return false;
+    };
+
+    let non_final_fetches =
+        daily_history::list_non_final_fiat_rates_to_fetch(&SUPPORTED_FIAT_SYMBOLS)
+            .into_iter()
+            .map(|(day_start_seconds, symbol)| DailyHistoryFetch::NonFinal {
+                day_start_seconds,
+                symbol,
+            });
+    let missing_fetches = daily_history::list_missing_rates(&SUPPORTED_FIAT_SYMBOLS)
+        .into_iter()
+        .map(DailyHistoryFetch::Missing);
+    let batch = non_final_fetches
+        .chain(missing_fetches)
+        .take(DAILY_HISTORY_BATCH_SIZE)
+        .collect::<Vec<_>>();
+    let mut stored_count = 0;
+
+    for fetch in &batch {
+        let (pair, day_start_seconds) = match *fetch {
+            DailyHistoryFetch::Missing(missing_rate) => {
+                (missing_rate.pair, missing_rate.day_start_seconds)
+            }
+            DailyHistoryFetch::NonFinal {
+                day_start_seconds,
+                symbol,
+            } => (DailyRatePair::UsdToFiat(symbol), day_start_seconds),
+        };
+        let (base_asset, quote_asset) = match pair {
+            DailyRatePair::IcpToUsd => (icp_asset(), fiat_asset("USD")),
+            DailyRatePair::UsdToFiat(symbol) => (fiat_asset("USD"), fiat_asset(symbol)),
+        };
+
+        // A `None` needs no log here, because `fetch_rate` logs the reason.
+        let daily_rate = fetch_rate(
+            base_asset,
+            quote_asset,
+            Some(day_start_seconds),
+            "daily-history",
+        )
+        .await;
+
+        match (*fetch, daily_rate) {
+            (DailyHistoryFetch::Missing(missing_rate), Some(rate)) => {
+                daily_history::add_rate(
+                    missing_rate.pair,
+                    missing_rate.day_start_seconds,
+                    rate.rate_e8s,
+                );
+                stored_count += 1;
+            }
+            (DailyHistoryFetch::Missing(missing_rate), None) => {
+                daily_history::record_failed_fetch(missing_rate)
+            }
+            (
+                DailyHistoryFetch::NonFinal {
+                    day_start_seconds,
+                    symbol,
+                },
+                Some(rate),
+            ) => {
+                daily_history::add_non_final_fiat_rate(symbol, day_start_seconds, rate.rate_e8s);
+                stored_count += 1;
+            }
+            (
+                DailyHistoryFetch::NonFinal {
+                    day_start_seconds,
+                    symbol,
+                },
+                None,
+            ) => daily_history::record_failed_non_final_fetch(symbol, day_start_seconds),
+        }
+    }
+
+    let fetched_non_final = batch
+        .iter()
+        .any(|fetch| matches!(fetch, DailyHistoryFetch::NonFinal { .. }));
+    batch.len() == DAILY_HISTORY_BATCH_SIZE && (stored_count > 0 || fetched_non_final)
+}
+
+/// Marks a daily history fill as in progress, until the guard is dropped.
+struct DailyHistoryFillGuard;
+
+impl DailyHistoryFillGuard {
+    /// Returns `None` if another fill is in progress.
+    fn acquire() -> Option<Self> {
+        let was_filling = IS_FILLING_DAILY_HISTORY.with(|is_filling| is_filling.replace(true));
+        if was_filling {
+            None
+        } else {
+            Some(Self)
+        }
+    }
+}
+
+impl Drop for DailyHistoryFillGuard {
+    fn drop(&mut self) {
+        IS_FILLING_DAILY_HISTORY.with(|is_filling| is_filling.set(false));
     }
 }
 

@@ -30,6 +30,7 @@ const mockAccount = (hardwareWallets: (typeof DEVICE)[]) =>
 
 describe('useDetectAdvancedFeatures', () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     mocks.governanceNeurons.mockReturnValue({ data: undefined, isLoading: false });
     mocks.isWebHidSupported.mockReturnValue(true);
   });
@@ -60,6 +61,7 @@ describe('useDetectAdvancedFeatures', () => {
     expect(result.current.detectedFeatures).toEqual({});
     expect(result.current.isDetecting).toBe(false);
     expect(mocks.nnsDappAccount).toHaveBeenCalledWith(false);
+    expect(mocks.nnsDappAccount).not.toHaveBeenCalledWith(true);
   });
 
   it('stays inert with no feature to check', () => {
@@ -70,5 +72,6 @@ describe('useDetectAdvancedFeatures', () => {
     expect(result.current.detectedFeatures).toEqual({});
     expect(result.current.isDetecting).toBe(false);
     expect(mocks.nnsDappAccount).toHaveBeenCalledWith(false);
+    expect(mocks.nnsDappAccount).not.toHaveBeenCalledWith(true);
   });
 });

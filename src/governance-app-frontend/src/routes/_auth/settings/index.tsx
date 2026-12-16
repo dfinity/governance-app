@@ -4,6 +4,7 @@ import { LogOut } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { AddressBookCard } from '@features/addressBook/components/AddressBookCard';
+import { ReportsSettingsRow } from '@features/reports/components/ReportsSettingsRow';
 import { AccountIdCard } from '@features/userAccount/components/AccountIdCard';
 import { AdvancedFeaturesCard } from '@features/userAccount/components/AdvancedFeaturesCard';
 import { CommandPaletteCard } from '@features/userAccount/components/CommandPaletteCard';
@@ -125,6 +126,17 @@ function Settings() {
               isOpen={!!openAddressBook}
               onOpenChange={handleAddressBookOpenChange}
             />
+          </div>
+        </Card>
+      </section>
+
+      <section className="flex flex-col gap-4">
+        <div className="space-y-2">
+          <h2 className="text-2xl font-normal">{t(($) => $.reports.title)}</h2>
+        </div>
+        <Card className="overflow-hidden p-0">
+          <div className="px-6 py-5">
+            <ReportsSettingsRow />
           </div>
         </Card>
       </section>

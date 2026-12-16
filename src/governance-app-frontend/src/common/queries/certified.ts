@@ -1,4 +1,4 @@
-import { QueryKey } from '@tanstack/react-query';
+import { QueryClient, QueryKey } from '@tanstack/react-query';
 
 import { stringifyKeys } from '@utils/query';
 import { CertifiedData, QueryType } from '@common/typings/queries';
@@ -24,6 +24,13 @@ export const certifiedQueryKey = (queryKey: QueryKey): QueryKey => [
   ...stringifyKeys(queryKey),
   QueryType.Certified,
 ];
+
+/**
+ * Refetches both reads of a certified query, the fast one and the certified one. If both failed,
+ * the hook returns only the fast read, but the certified read can recover first.
+ */
+export const refetchCertifiedQuery = (queryClient: QueryClient, queryKey: QueryKey) =>
+  queryClient.refetchQueries({ queryKey: stringifyKeys(queryKey) });
 
 export const withCertifiedFlag = async <TData>(
   response: Promise<TData>,

@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 
 import { AnalyticsEvent } from '@features/analytics/events';
 import { analytics } from '@features/analytics/service';
+import { useSignedInProperty } from '@features/analytics/useSignedInProperty';
 import { LoginHandoff } from '@features/login/components/LoginHandoff';
 
 import { Button } from '@components/button';
@@ -50,6 +51,8 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 function RootNotFound() {
   const { identity } = useInternetIdentity();
   const isAuthenticated = nonNullish(identity);
+  // Here, because a session can end on this page, which then shows the other view.
+  useSignedInProperty();
 
   if (isAuthenticated) return <AuthenticatedNotFound />;
 

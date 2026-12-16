@@ -8,6 +8,7 @@ export const analytics = {
   pageview: () => {},
   event: () => {},
   setProperties: () => {},
+  removeProperties: () => {},
   get initialized() {
     return false;
   },

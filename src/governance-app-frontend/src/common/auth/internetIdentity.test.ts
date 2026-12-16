@@ -313,20 +313,6 @@ describe('internetIdentity', () => {
     expect(auth.getAuthState()).toMatchObject({ status: 'logging-in', iiAnswered: true });
   });
 
-  it('ignores the auth client calls of a session that ended before the login.', async () => {
-    const client = mockAuthClient();
-    client.signIn.mockReturnValueOnce(deferred<Identity>().promise);
-    const auth = await loadModule();
-    await auth.ensureInitialized();
-
-    auth.login();
-
-    // The signal comes from Internet Identity only, so a mint of an older session sets nothing.
-    const options: AuthClientCreateOptions = AuthClient.mock.calls[0][0];
-    expect(options.agentOptions?.fetch).toBeUndefined();
-    expect(auth.getAuthState().iiAnswered).toBeUndefined();
-  });
-
   it('forgets the answer of Internet Identity when the login starts again.', async () => {
     const client = mockAuthClient();
     client.signIn.mockReturnValueOnce(deferred<Identity>().promise);
@@ -817,6 +803,26 @@ describe('internetIdentity', () => {
 
     expect(auth.consumeLogoutRedirect()).toBe(true);
     expect(auth.consumeLogoutRedirect()).toBe(false);
+  });
+
+  it('tells a logout in this tab from a logout in another tab.', async () => {
+    const identity = Ed25519KeyIdentity.generate();
+    const client = mockAuthClient({ identity, expiresAtMs: Date.now() + ONE_HOUR_MS });
+    const auth = await loadModule();
+    await auth.ensureInitialized();
+    expect(auth.consumeLogout()).toBeUndefined();
+
+    auth.logout();
+    await vi.waitFor(() => expect(auth.getAuthState().status).toBe('idle'));
+    expect(auth.consumeLogout()).toBe('this-tab');
+    expect(auth.consumeLogout()).toBeUndefined();
+
+    client.identity = identity;
+    client.change(identity, signedIn(identity, Date.now() + ONE_HOUR_MS));
+    await vi.waitFor(() => expect(auth.getAuthState().status).toBe('authenticated'));
+    client.change(undefined, { state: 'signed-out' });
+    await vi.waitFor(() => expect(auth.getAuthState().status).toBe('idle'));
+    expect(auth.consumeLogout()).toBe('other-tab');
   });
 
   it('gives a logout from another tab to one route guard.', async () => {

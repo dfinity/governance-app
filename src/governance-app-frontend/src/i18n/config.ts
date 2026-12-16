@@ -9,6 +9,7 @@ import common from './en/common.json';
 import errors from './en/errors.json';
 import home from './en/home.json';
 import knownNeurons from './en/knownNeurons.json';
+import landing from './en/landing.json';
 import login from './en/login.json';
 import apyOptimizationModal from './en/modals/apyOptimization.json';
 import depositModal from './en/modals/deposit.json';
@@ -22,6 +23,8 @@ import stakingRatioModal from './en/modals/stakingRatio.json';
 import welcomeModal from './en/modals/welcome.json';
 import neuron from './en/neuron.json';
 import proposal from './en/proposal.json';
+import reader from './en/reader.json';
+import reports from './en/reports.json';
 import userAccount from './en/userAccount.json';
 import voting from './en/voting.json';
 
@@ -52,7 +55,10 @@ export const resources = {
       knownNeurons,
       depositModal,
       disburseModal,
+      landing,
       login,
+      reader,
+      reports,
     },
   },
 };
@@ -67,7 +73,6 @@ i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false }, // Done by React.
   returnNull: false,
   returnObjects: true,
-  showSupportNotice: false,
 });
 
 export default i18n;

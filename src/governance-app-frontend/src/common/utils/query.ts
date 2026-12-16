@@ -21,6 +21,7 @@ const NNS_GOVERNANCE = {
   PROPOSAL: 'nnsGovernanceProposal',
   PROPOSAL_LIVE_TALLY: 'nnsGovernanceProposalLiveTally',
   PROPOSALS: 'nnsGovernanceProposals',
+  ALL_PROPOSALS: 'nnsGovernanceAllProposals',
 };
 
 const ICP_INDEX = {
@@ -49,6 +50,10 @@ const SPAM_FILTER = {
   SPAM_CHECK: 'spamFilterSpamCheck',
 };
 
+const REPORTS = {
+  YEAR_SUMMARY: 'reportsYearSummary',
+};
+
 const DASHBOARD_COLLECTOR = {
   TALLY_HISTORY: 'dashboardCollectorTallyHistory',
 };
@@ -62,6 +67,7 @@ export const QUERY_KEYS = {
   GOVERNANCE_APP_BACKEND,
   SPAM_FILTER,
   DASHBOARD_COLLECTOR,
+  REPORTS,
 };
 
 export const stringifyKeys = (keys: readonly unknown[]) => {
