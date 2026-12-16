@@ -32,7 +32,8 @@ import { errorNotification, successNotification } from '@utils/notification';
 import { roundToE8sPrecision } from '@utils/numbers';
 
 import { useClaimPendingDeviceStakes } from '../../hooks/useClaimPendingDeviceStakes';
-import { useIncreaseStake } from '../../hooks/useIncreaseStake';
+import { deviceTopUpKey, useIncreaseStake } from '../../hooks/useIncreaseStake';
+import { readPendingDeviceTopUp } from '../../utils/pendingDeviceTopUp';
 
 type Props = {
   neuron: NeuronInfo;
@@ -140,7 +141,17 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
       return;
     }
 
-    if (!sessionIsController) {
+    const signer = getAccountSigner(selectedAccount);
+    // Read before the balance check: a recovery pass can clear the record during it.
+    const pendingTopUp =
+      signer.kind === 'ledger'
+        ? readPendingDeviceTopUp(
+            deviceTopUpKey({ signer, accountIdentifier, amount: numericAmount }),
+          )
+        : undefined;
+
+    // A retry of a landed transfer sends no new ICP, so it needs no minimum check.
+    if (!sessionIsController && !pendingTopUp?.transferred) {
       // Locks the form and the view while the reads run.
       setIsChecking(true);
       onProcessingChange(true);
@@ -179,8 +190,9 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
         amount: numericAmount,
         fromSubAccount,
         selectedAccountId: resolvedAccountId,
-        signer: getAccountSigner(selectedAccount),
+        signer,
         sessionIsController,
+        pendingTopUp,
       });
 
       successNotification({

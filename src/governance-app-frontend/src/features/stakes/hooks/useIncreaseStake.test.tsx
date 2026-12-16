@@ -368,6 +368,18 @@ describe('useIncreaseStake', () => {
     });
   });
 
+  it('sends no second transfer when recovery cleared the record that the form read', async () => {
+    const record = { neuronId: '42', amount: '5', createdAt: '7', transferred: true };
+    const { result } = renderIncreaseStake();
+
+    await act(() =>
+      result.current.mutateAsync({ ...params, signer: DEVICE_SIGNER, pendingTopUp: record }),
+    );
+
+    expect(mocks.deviceLedger.transfer).not.toHaveBeenCalled();
+    expect(mocks.anonymousGovernance.claimOrRefreshNeuron).not.toHaveBeenCalled();
+  });
+
   it('retries only the refresh once the device transfer went through', async () => {
     mocks.anonymousGovernance.claimOrRefreshNeuron.mockRejectedValueOnce(new Error('dropped'));
     const topUp = { ...params, amount: 11, signer: DEVICE_SIGNER };

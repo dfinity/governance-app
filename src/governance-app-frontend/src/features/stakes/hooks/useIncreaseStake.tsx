@@ -24,6 +24,7 @@ import { II_SIGNER, type Signer } from '@common/ledger/signer';
 
 import {
   clearPendingDeviceTopUp,
+  type PendingDeviceTopUp,
   readPendingDeviceTopUp,
   writePendingDeviceTopUp,
 } from '../utils/pendingDeviceTopUp';
@@ -42,11 +43,20 @@ type IncreaseStakeParams = {
    * below the minimum stake (1 ICP) only on a refresh by the controller.
    */
   sessionIsController?: boolean;
+  /**
+   * The saved record of this Ledger top-up, read before any wait in the form. A recovery pass can
+   * clear the record during that wait; the copy keeps a retry from sending a second transfer.
+   */
+  pendingTopUp?: PendingDeviceTopUp;
 };
 
 // The device top-ups are keyed by their parameters, so the same top-up sent again from any
 // view or session is the same ledger transaction, not a second one.
-const deviceTopUpKey = ({ signer, accountIdentifier, amount }: IncreaseStakeParams) =>
+export const deviceTopUpKey = ({
+  signer,
+  accountIdentifier,
+  amount,
+}: Pick<IncreaseStakeParams, 'signer' | 'accountIdentifier' | 'amount'>) =>
   [
     signer?.kind === 'ledger' ? signer.principal : '',
     accountIdentifier,
@@ -105,7 +115,8 @@ export function useIncreaseStake() {
 
       // Use stored createdAt for retry deduplication, or generate a new one
       const key = deviceTopUpKey(params);
-      const record = signer.kind === 'ledger' ? readPendingDeviceTopUp(key) : undefined;
+      const record =
+        signer.kind === 'ledger' ? (readPendingDeviceTopUp(key) ?? params.pendingTopUp) : undefined;
       const createdAt =
         (record ? BigInt(record.createdAt) : createdAtRef.current) ?? nowInBigIntNanoSeconds();
       if (signer.kind !== 'ledger') createdAtRef.current = createdAt;

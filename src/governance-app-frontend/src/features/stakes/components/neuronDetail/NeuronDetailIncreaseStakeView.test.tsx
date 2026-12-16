@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../../hooks/useIncreaseStake', () => ({
+  deviceTopUpKey: () => 'key',
   useIncreaseStake: () => ({ mutateAsync: mocks.mutateAsync, isPending: false }),
 }));
 vi.mock('../../hooks/useClaimPendingDeviceStakes', () => ({
