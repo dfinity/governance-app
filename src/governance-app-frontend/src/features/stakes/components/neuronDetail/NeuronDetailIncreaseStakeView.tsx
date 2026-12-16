@@ -78,16 +78,21 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
   const [isChecking, setIsChecking] = useState(false);
 
   // The refresh of another caller works only when the neuron account holds at least the minimum
-  // stake above the stake, so ICP that an earlier top-up left there counts too. Reads the fresh
-  // balance and stake; `undefined` when either read fails.
+  // stake above the stake, so ICP that an earlier top-up left there counts too. Reads the balance
+  // before the stake, as governance does, so a refresh between the reads can only raise the
+  // result. `undefined` when either read fails.
   const readRequiredTopUpE8s = async (): Promise<bigint | undefined> => {
     if (minimumStakeE8s === undefined || !ledgerCanister || !governanceCanister) return undefined;
     if (!accountIdentifier) return undefined;
     try {
-      const [balanceE8s, freshNeuron] = await Promise.all([
-        ledgerCanister.accountBalance({ accountIdentifier, certified: true }),
-        governanceCanister.getNeuron({ neuronId: neuron.neuronId, certified: true }),
-      ]);
+      const balanceE8s = await ledgerCanister.accountBalance({
+        accountIdentifier,
+        certified: true,
+      });
+      const freshNeuron = await governanceCanister.getNeuron({
+        neuronId: neuron.neuronId,
+        certified: true,
+      });
       const stakeE8s = freshNeuron?.fullNeuron?.cachedNeuronStake;
       if (stakeE8s === undefined) return undefined;
       return stakeE8s + minimumStakeE8s - balanceE8s;
@@ -220,6 +225,7 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
             value={selectedAccountId}
             onChange={handleAccountChange}
             onAccountChange={setSelectedAccount}
+            disabled={isPending || isChecking}
             data-testid="increase-stake-account-select"
           />
         </div>

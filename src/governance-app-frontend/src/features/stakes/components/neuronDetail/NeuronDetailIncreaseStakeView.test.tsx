@@ -132,6 +132,22 @@ describe('NeuronDetailIncreaseStakeView', () => {
     expect(mocks.mutateAsync).not.toHaveBeenCalled();
   });
 
+  it('reads the neuron account balance before the stake', async () => {
+    const order: string[] = [];
+    mocks.accountBalance.mockImplementation(async () => {
+      order.push('balance');
+      return 0n;
+    });
+    mocks.getNeuron.mockImplementation(async () => {
+      order.push('stake');
+      return mockNeuron({ fullNeuron: { cachedNeuronStake: 0n } });
+    });
+    topUp('aaaaa-aa', '2');
+
+    await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalledTimes(1));
+    expect(order).toEqual(['balance', 'stake']);
+  });
+
   it('locks the form and the view while it reads the balance', async () => {
     let answer!: (balance: bigint) => void;
     mocks.accountBalance.mockReturnValue(
