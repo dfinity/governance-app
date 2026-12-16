@@ -2,11 +2,14 @@ import '@/i18n/config';
 
 import type { ProposalInfo } from '@icp-sdk/canisters/nns';
 import { ProposalStatus, Topic } from '@icp-sdk/canisters/nns';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AnalyticsEvent } from '@features/analytics/events';
+
+import { QUERY_KEYS } from '@utils/query';
 
 import { LandingProposals } from './LandingProposals';
 
@@ -18,10 +21,8 @@ const mocks = vi.hoisted(() => ({
   fetchNextPage: vi.fn(),
   isPending: false,
   isError: false,
-  refetch: vi.fn(),
   nonConstructive: { abusive: [] as bigint[], non_actionable: [] as bigint[] },
   isFilterError: false,
-  refetchFilter: vi.fn(),
   analyticsEvent: vi.fn(),
 }));
 
@@ -62,7 +63,6 @@ vi.mock('@hooks/governance', () => ({
     isPending: mocks.isPending,
     isError: mocks.isError,
     isFetching: false,
-    refetch: mocks.refetch,
   }),
 }));
 
@@ -72,7 +72,6 @@ vi.mock('@hooks/spamFilter', () => ({
     isPending: false,
     isError: mocks.isFilterError,
     isFetching: false,
-    refetch: mocks.refetchFilter,
   }),
 }));
 
@@ -92,7 +91,20 @@ const proposal = (id: bigint, topic: Topic, status = ProposalStatus.Open): Propo
     proposal: { title: `Proposal ${id}` },
   }) as unknown as ProposalInfo;
 
-const renderSection = () => render(<LandingProposals stats={<p>stats</p>} />);
+const queryClient = new QueryClient();
+const refetchQueries = vi.spyOn(queryClient, 'refetchQueries').mockResolvedValue();
+
+const section = () => <LandingProposals stats={<p>stats</p>} />;
+const renderSection = () =>
+  render(section(), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    ),
+  });
+
+/** The first part of each key that Retry refetches. */
+const refetchedKeys = () =>
+  refetchQueries.mock.calls.map(([filters]) => (filters?.queryKey as unknown[])[0]);
 
 const topicHeadings = () =>
   screen.getAllByRole('heading', { level: 3 }).map(({ textContent }) => textContent);
@@ -106,10 +118,9 @@ describe('LandingProposals', () => {
     mocks.fetchNextPage.mockClear();
     mocks.isPending = false;
     mocks.isError = false;
-    mocks.refetch.mockClear();
     mocks.nonConstructive = { abusive: [], non_actionable: [] };
     mocks.isFilterError = false;
-    mocks.refetchFilter.mockClear();
+    refetchQueries.mockClear();
     mocks.analyticsEvent.mockClear();
   });
 
@@ -177,8 +188,7 @@ describe('LandingProposals', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
-    expect(mocks.refetchFilter).toHaveBeenCalled();
-    expect(mocks.refetch).not.toHaveBeenCalled();
+    expect(refetchedKeys()).toEqual([QUERY_KEYS.SPAM_FILTER.NON_CONSTRUCTIVE_PROPOSAL_IDS]);
   });
 
   it('retries the proposals after they fail', () => {
@@ -187,8 +197,7 @@ describe('LandingProposals', () => {
     renderSection();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
-    expect(mocks.refetch).toHaveBeenCalled();
-    expect(mocks.refetchFilter).not.toHaveBeenCalled();
+    expect(refetchedKeys()).toEqual([QUERY_KEYS.NNS_GOVERNANCE.PROPOSALS]);
   });
 
   it('shows the outcome of a proposal that a majority decided before its deadline', () => {
@@ -217,7 +226,7 @@ describe('LandingProposals', () => {
 
     mocks.nextPage = [proposal(11n, Topic.Governance)];
     mocks.hasNextPage = false;
-    rerender(<LandingProposals stats={<p>stats</p>} />);
+    rerender(section());
 
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(
       '2 proposals are open for voting',

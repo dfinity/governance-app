@@ -1,12 +1,18 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
 import { useGovernanceProposals } from '@hooks/governance';
 import { useNonConstructiveProposalIds } from '@hooks/spamFilter';
-import { allOpenProposalsRequest } from '@common/queries/governance';
+import { QUERY_KEYS } from '@utils/query';
+import { refetchCertifiedQuery } from '@common/queries/certified';
+import { allOpenProposalsRequest, governanceProposalsQuery } from '@common/queries/governance';
+
+const REQUEST = allOpenProposalsRequest();
 
 /** The proposals that still take votes, newest first, without the proposals that the spam filter marks. */
 export const useLandingOpenProposals = () => {
-  const proposalsQuery = useGovernanceProposals(allOpenProposalsRequest());
+  const queryClient = useQueryClient();
+  const proposalsQuery = useGovernanceProposals(REQUEST);
   const nonConstructiveQuery = useNonConstructiveProposalIds();
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = proposalsQuery;
   // A page holds 100 proposals. Load all the pages, so that the count is the full count. After a
@@ -31,8 +37,14 @@ export const useLandingOpenProposals = () => {
   const isError = proposalsQuery.isError || isFilterMissing;
 
   const retry = () => {
-    if (proposalsQuery.isError) proposalsQuery.refetch();
-    if (isFilterMissing) nonConstructiveQuery.refetch();
+    if (proposalsQuery.isError) {
+      // The visitor has no session, as in the route loader.
+      const { queryKey } = governanceProposalsQuery({ request: REQUEST, principal: undefined });
+      refetchCertifiedQuery(queryClient, queryKey);
+    }
+    if (isFilterMissing) {
+      refetchCertifiedQuery(queryClient, [QUERY_KEYS.SPAM_FILTER.NON_CONSTRUCTIVE_PROPOSAL_IDS]);
+    }
   };
 
   return {
