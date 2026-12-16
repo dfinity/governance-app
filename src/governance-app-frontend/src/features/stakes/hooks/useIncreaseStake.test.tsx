@@ -392,6 +392,20 @@ describe('useIncreaseStake', () => {
     expect(mocks.deviceLedger.transfer).not.toHaveBeenCalled();
   });
 
+  it('stops instead of signing a transfer that another tab saved for the same amount', async () => {
+    const key = ['aaaaa-aa', NEURON_ACCOUNT, '500000000'].join('|');
+    pendingTopUps.set(key, { neuronId: '42', amount: '5', createdAt: '9', transferred: false });
+    const record = { neuronId: '42', amount: '5', createdAt: '7', transferred: false };
+    const { result } = renderIncreaseStake();
+
+    await expect(
+      act(() =>
+        result.current.mutateAsync({ ...params, signer: DEVICE_SIGNER, pendingTopUp: record }),
+      ),
+    ).rejects.toThrow('may have gone through');
+    expect(mocks.deviceLedger.transfer).not.toHaveBeenCalled();
+  });
+
   it('retries only the refresh once the device transfer went through', async () => {
     mocks.anonymousGovernance.claimOrRefreshNeuron.mockRejectedValueOnce(new Error('dropped'));
     const topUp = { ...params, amount: 11, signer: DEVICE_SIGNER };

@@ -115,13 +115,16 @@ export function useIncreaseStake() {
 
       // Use stored createdAt for retry deduplication, or generate a new one
       const key = deviceTopUpKey(params);
-      const stored = signer.kind === 'ledger' ? readPendingDeviceTopUp(key) : undefined;
+      const captured = params.pendingTopUp;
+      const latest = signer.kind === 'ledger' ? readPendingDeviceTopUp(key) : undefined;
+      // A record with another createdAt is another transfer, for example from another tab.
+      const stored = captured && latest?.createdAt !== captured.createdAt ? undefined : latest;
       // The form read an unconfirmed record that is gone now: its transfer may have landed and
       // been staked. Stop; a new submit is the user's choice to send a new transfer.
-      if (signer.kind === 'ledger' && !stored && params.pendingTopUp?.transferred === false) {
+      if (signer.kind === 'ledger' && !stored && captured?.transferred === false) {
         throw new Error(t(($) => $.neuronDetailModal.increaseStake.errors.earlierTransferUnknown));
       }
-      const record = stored ?? params.pendingTopUp;
+      const record = stored ?? captured;
       const createdAt =
         (record ? BigInt(record.createdAt) : createdAtRef.current) ?? nowInBigIntNanoSeconds();
       if (signer.kind !== 'ledger') createdAtRef.current = createdAt;
