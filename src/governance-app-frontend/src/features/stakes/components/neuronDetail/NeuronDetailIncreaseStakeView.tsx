@@ -1,5 +1,6 @@
 import type { NeuronInfo } from '@icp-sdk/canisters/nns';
 import { nonNullish } from '@dfinity/utils';
+import { useRouter } from '@tanstack/react-router';
 import { AlertTriangle, Info } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -49,6 +50,7 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
   const [selectedAccount, setSelectedAccount] = useState<Account | undefined>();
   const [validationError, setValidationError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const router = useRouter();
   // False after the view unmounts, for example when the user leaves during the balance check.
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -161,6 +163,7 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
     // A retry of a landed transfer sends no new ICP, so it needs no minimum check.
     if (!sessionIsController && !pendingTopUp?.transferred) {
       // Locks the form and the view while the reads run.
+      const startHref = router.state.location.href;
       setIsChecking(true);
       onProcessingChange(true);
       let requiredE8s: bigint | undefined;
@@ -170,7 +173,8 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
         setIsChecking(false);
         onProcessingChange(false);
       }
-      if (!mountedRef.current) return;
+      // The user chose Leave: the form can still be mounted for the exit animation.
+      if (!mountedRef.current || router.state.location.href !== startHref) return;
       if (requiredE8s === undefined) {
         setValidationError(t(($) => $.neuronDetailModal.increaseStake.errors.failed));
         return;

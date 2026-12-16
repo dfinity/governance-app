@@ -14,6 +14,11 @@ const mocks = vi.hoisted(() => ({
   mutateAsync: vi.fn(),
   accountBalance: vi.fn(),
   getNeuron: vi.fn(),
+  location: { href: '/neurons?view=increase-stake' },
+}));
+
+vi.mock('@tanstack/react-router', () => ({
+  useRouter: () => ({ state: { location: mocks.location } }),
 }));
 
 vi.mock('../../hooks/useIncreaseStake', () => ({
@@ -67,6 +72,7 @@ describe('NeuronDetailIncreaseStakeView', () => {
     vi.clearAllMocks();
     mocks.mutateAsync.mockResolvedValue(undefined);
     mocks.accountBalance.mockResolvedValue(0n);
+    mocks.location.href = '/neurons?view=increase-stake';
     mocks.getNeuron.mockResolvedValue(mockNeuron({ fullNeuron: { cachedNeuronStake: 0n } }));
   });
 
@@ -200,6 +206,23 @@ describe('NeuronDetailIncreaseStakeView', () => {
     await waitFor(() => expect(mocks.accountBalance).toHaveBeenCalled());
 
     unmount();
+    answer(0n);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(mocks.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when the user leaves during the balance check', async () => {
+    let answer!: (balance: bigint) => void;
+    mocks.accountBalance.mockReturnValue(
+      new Promise<bigint>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    topUp('aaaaa-aa', '2');
+    await waitFor(() => expect(mocks.accountBalance).toHaveBeenCalled());
+
+    mocks.location.href = '/neurons';
     answer(0n);
     await new Promise((resolve) => setTimeout(resolve, 0));
 
