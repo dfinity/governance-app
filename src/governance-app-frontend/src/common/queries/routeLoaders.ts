@@ -8,6 +8,8 @@ import { ensureInitialized } from '@common/auth/internetIdentity';
 
 import { addressBookQuery } from './addressBook';
 import {
+  allOpenProposalsRequest,
+  allProposalsQuery,
   governanceMetricsQuery,
   governanceNeuronsQuery,
   governanceProposalsQuery,
@@ -151,3 +153,7 @@ export const prefetchVotingRoute = async (
     },
   );
 };
+
+/** The open proposals of the landing page. The visitor has no session, so the call is anonymous. */
+export const prefetchLandingRoute = (queryClient: QueryClient) =>
+  prefetchCertifiedQuery(queryClient, allProposalsQuery(allOpenProposalsRequest()));

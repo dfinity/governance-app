@@ -84,6 +84,9 @@ export enum AnalyticsEvent {
   LedgerDeviceSend = 'ledger_device_send',
   LedgerDeviceSendError = 'ledger_device_send_error',
 
+  // Landing page
+  LandingProposalOpen = 'landing_proposal_open',
+
   // Session
   LoginStart = 'login_start',
   LoginSuccess = 'login_success',

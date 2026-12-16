@@ -4,7 +4,9 @@ import type {
   ListProposalsResponse,
   NeuronId,
   NeuronInfo,
+  ProposalInfo,
 } from '@icp-sdk/canisters/nns';
+import { ProposalRewardStatus } from '@icp-sdk/canisters/nns';
 
 import { PAGINATION_LIMIT_PROPOSALS } from '@constants/extra';
 import { isNonEmptyNeuron } from '@utils/neuron';
@@ -85,6 +87,19 @@ export const proposalsRequest = (
   overrides?: Partial<ListProposalsRequest>,
 ): ListProposalsRequest => ({ ...DEFAULT_PROPOSALS_REQUEST, ...overrides });
 
+// The governance canister returns 100 proposals at most for each call.
+const MAX_PROPOSALS_LIMIT = 100;
+
+/**
+ * Every proposal that still takes votes. A majority can decide a proposal before its deadline, and
+ * neurons can still vote on it until the deadline.
+ */
+export const allOpenProposalsRequest = (): ListProposalsRequest =>
+  proposalsRequest({
+    includeRewardStatus: [ProposalRewardStatus.AcceptVotes],
+    limit: MAX_PROPOSALS_LIMIT,
+  });
+
 const listProposals = async (
   request: ListProposalsRequest,
   beforeProposal: bigint | undefined,
@@ -108,6 +123,32 @@ export const governanceProposalsQuery = ({
 });
 
 export type ProposalsPageParam = bigint | undefined;
+
+/**
+ * Every proposal of the request in one result: the calls go on, page by page, until a page is not
+ * full. One read collects all its pages, so the list and its end always come from the same read.
+ */
+const listAllProposals = async (
+  request: ListProposalsRequest,
+  certified: boolean,
+): Promise<ProposalInfo[]> => {
+  const proposals: ProposalInfo[] = [];
+  let beforeProposal: bigint | undefined;
+  for (;;) {
+    const page = (await listProposals(request, beforeProposal, certified)).proposals;
+    proposals.push(...page);
+    beforeProposal = page.at(-1)?.id;
+    if (page.length < request.limit || beforeProposal === undefined) return proposals;
+  }
+};
+
+export const allProposalsQuery = (
+  request: ListProposalsRequest,
+): CertifiedQuery<ProposalInfo[]> => ({
+  queryKey: [QUERY_KEYS.NNS_GOVERNANCE.ALL_PROPOSALS, request],
+  queryFn: () => listAllProposals(request, false),
+  updateFn: () => listAllProposals(request, true),
+});
 
 export const PROPOSALS_INITIAL_PAGE_PARAM: ProposalsPageParam = undefined;
 
