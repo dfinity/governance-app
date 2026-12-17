@@ -44,8 +44,11 @@ the management canister (`aaaaa-aa`) is the possible path:
 })
 ```
 
-Do this before the canister sends notifications. Until then, the library keeps the notifications
-in its outbox, and `get_notification_metrics` reports the `misconfigured` reason.
+Do this before the canister sends notifications. If `notification_origin` or `notification_sender`
+is not set, the library drops each new send, and the notification is lost. If II refuses the
+sender or the frontend (`NotAuthorizedSender`, `NotListedFrontend`), the library keeps the
+notifications in its outbox until the configuration is correct. In both cases,
+`get_notification_metrics` reports the `misconfigured` reason.
 
 ## Local network
 
