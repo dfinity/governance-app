@@ -123,6 +123,133 @@ type ListDailyExchangeRatesResponse = variant {
 };
 // End Exchange Rate
 
+// Deposit Notifications
+type DepositNotificationsStatus = record {
+    // When the caller subscribed, in Unix seconds. Empty if the caller is not subscribed.
+    subscribed_at_seconds : opt nat64;
+};
+
+type SubscribeDepositNotificationsResponse = variant {
+    Ok : DepositNotificationsStatus;
+    AnonymousNotAllowed;
+    TooManySubscribers : record { limit : nat64 };
+};
+
+type UnsubscribeDepositNotificationsResponse = variant {
+    Ok;
+    AnonymousNotAllowed;
+};
+
+type GetDepositNotificationsStatusResponse = variant {
+    Ok : DepositNotificationsStatus;
+    AnonymousNotAllowed;
+};
+
+type DepositNotificationsCounters = record {
+    subscriber_count : nat64;
+    // The next ledger block that the scan reads. Empty until the scan runs.
+    scan_cursor : opt nat64;
+    // When the last scan succeeded, in Unix seconds. Empty until a scan succeeds.
+    last_scan_success_seconds : opt nat64;
+    scan_failure_count : nat64;
+};
+// End Deposit Notifications
+
+// Notifications (the identity-notifications library)
+type NotificationValue = variant {
+    Blob : blob;
+    Text : text;
+    Nat : nat;
+    Int : int;
+    Array : vec NotificationValue;
+    Map : vec record { text; NotificationValue };
+};
+
+type NotificationContent = record {
+    title : text;
+    body : opt text;
+    url : opt text;
+    metadata : opt vec record { text; NotificationValue };
+    dismissed : bool;
+};
+
+type NotificationCounts = record {
+    queued : nat64;
+    accepted : nat64;
+    received : nat64;
+    opened : nat64;
+    dropped : nat64;
+    deferred : nat64;
+    paused : nat64;
+};
+
+type NotificationErrorKind = variant {
+    TitleEmpty;
+    TitleTooLong;
+    TitleCharacters;
+    BodyTooLong;
+    BodyCharacters;
+    UrlInvalid;
+    UrlTooLong;
+    ExpiryTooSoon;
+    ExpiryTooFar;
+    FunnelInvalid;
+    MetadataTooDeep;
+    OverCapacity;
+    AnonymousRecipient;
+    NoSuchRecipient;
+    NoChannel;
+    CallFailed;
+    InternalCanisterError;
+    BatchTooLarge;
+    OriginUnset;
+    SenderUnset;
+    NotAuthorizedSender;
+    NotListedFrontend;
+    ExpiredUnsent;
+    ExpiredUnseen;
+    Evicted;
+    DelayTooLong;
+};
+
+type NotificationBucket = record {
+    start : nat64;
+    counts : NotificationCounts;
+    errors : vec record { NotificationErrorKind; nat64 };
+};
+
+type NotificationFunnel = record {
+    name : text;
+    counts : NotificationCounts;
+};
+
+type NotificationMisconfigured = variant {
+    Origin;
+    Sender;
+    NotAuthorizedSender;
+    NotListedFrontend;
+};
+
+type NotificationMetrics = record {
+    hours : vec NotificationBucket;
+    funnels : vec NotificationFunnel;
+    backlog : nat64;
+    misconfigured : opt record { why : NotificationMisconfigured; since : nat64 };
+};
+
+type NotificationErrorSeen = record {
+    kind : NotificationErrorKind;
+    field : opt text;
+    value : opt text;
+    recipient : opt principal;
+    key : opt text;
+    detail : text;
+    first_at : nat64;
+    last_at : nat64;
+    count : nat64;
+};
+// End Notifications
+
 service : {
     // HTTP
     http_request : (request : HttpRequest) -> (HttpResponse) query;
@@ -147,6 +274,26 @@ service : {
     // The history starts on 1 January 2025.
     list_daily_exchange_rates : (ListDailyExchangeRatesRequest) -> (ListDailyExchangeRatesResponse) query;
     // End Exchange Rate
+
+    // Deposit Notifications
+    subscribe_deposit_notifications : () -> (SubscribeDepositNotificationsResponse);
+    // Does not revoke the consent in Internet Identity.
+    unsubscribe_deposit_notifications : () -> (UnsubscribeDepositNotificationsResponse);
+    get_deposit_notifications_status : () -> (GetDepositNotificationsStatusResponse) query;
+    // Holds no principals.
+    get_deposit_notifications_counters : () -> (DepositNotificationsCounters) query;
+    // End Deposit Notifications
+
+    // Notifications
+    // Controller only.
+    get_notification_metrics : () -> (NotificationMetrics) query;
+    // Controller only. Holds user principals and user data.
+    get_notification_recent_errors : () -> (vec NotificationErrorSeen) query;
+    // Internet Identity calls these methods.
+    _internet_identity_notification_content : (nat64) -> (opt NotificationContent) query;
+    _internet_identity_notification_received : (nat64) -> ();
+    _internet_identity_notification_opened : (nat64) -> ();
+    // End Notifications
 
     // A markdown guide to the API, for AI agents.
     get_api_doc : () -> (text) query;

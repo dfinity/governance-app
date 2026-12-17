@@ -57,6 +57,10 @@ const II_DERIVATION_ORIGIN_FILE_NAME: &str = "ii-derivation-origin";
 /// The origin for which the web app derives the principal on mainnet.
 /// It must be equal to `II_DERIVATION_ORIGIN` in the frontend constants.
 const II_DERIVATION_ORIGIN: &str = "https://nns.ic0.app";
+/// Lists the canisters that Internet Identity accepts notifications from, for users who sign in
+/// at this origin. On mainnet, the web app signs in with the derivation origin
+/// `https://nns.ic0.app`, so that origin serves the list. Only the local build serves it here.
+const II_NOTIFICATION_SENDERS_FILE_NAME: &str = "ii-notification-senders";
 /// The NNS governance canister has the same ID on mainnet and on the local network.
 const NNS_GOVERNANCE_CANISTER_ID: &str = "rrkah-fqaaa-aaaaa-aaaaq-cai";
 
@@ -157,6 +161,11 @@ fn certify_all_assets_with_internal_router(
     // no `testnet` feature, serves it.
     if !cfg!(feature = "testnet") {
         assets.extend(service_discoverability_assets(
+            &ic_cdk::api::canister_self().to_text(),
+        ));
+    }
+    if cfg!(feature = "testnet") {
+        assets.push(notification_senders_asset(
             &ic_cdk::api::canister_self().to_text(),
         ));
     }
@@ -296,6 +305,14 @@ fn service_discoverability_assets(own_canister_id: &str) -> Vec<Asset<'static, '
     ]
 }
 
+/// Returns the `ii-notification-senders` file, which names this canister as the only sender.
+fn notification_senders_asset(own_canister_id: &str) -> Asset<'static, 'static> {
+    Asset::new(
+        format!("{WELL_KNOWN_PATH}/{II_NOTIFICATION_SENDERS_FILE_NAME}"),
+        format!(r#"{{"senders":["{own_canister_id}"]}}"#).into_bytes(),
+    )
+}
+
 /// Returns the manifest that lists the canisters of the app.
 ///
 /// The manifest declares this canister, which serves the web app and the backend API, and the NNS
@@ -419,6 +436,7 @@ fn well_known_asset_configs() -> Vec<AssetConfig> {
         well_known_file_config(II_ALTERNATIVE_ORIGINS_FILE_NAME, "application/json"),
         well_known_file_config(IC_ARCHITECTURE_FILE_NAME, "application/json"),
         well_known_file_config(II_DERIVATION_ORIGIN_FILE_NAME, "text/plain"),
+        well_known_file_config(II_NOTIFICATION_SENDERS_FILE_NAME, "application/json"),
         AssetConfig::Pattern {
             pattern: format!("{WELL_KNOWN_PATH}/*"),
             content_type: None,
@@ -555,6 +573,7 @@ mod tests {
             Asset::new(".well-known/ii-alternative-origins", b"{}".as_slice()),
         ];
         assets.extend(service_discoverability_assets(OWN_CANISTER_ID));
+        assets.push(notification_senders_asset(OWN_CANISTER_ID));
         let mut router = AssetRouter::default();
         router
             .certify_assets(assets, well_known_asset_configs())
@@ -591,6 +610,7 @@ mod tests {
             "/.well-known/ii-alternative-origins",
             "/.well-known/ic-architecture",
             "/.well-known/ii-derivation-origin",
+            "/.well-known/ii-notification-senders",
         ] {
             let response = serve_well_known_asset(url);
 
@@ -606,6 +626,17 @@ mod tests {
                 "{url}"
             );
         }
+    }
+
+    #[test]
+    fn ii_notification_senders_names_only_this_canister() {
+        let response = serve_well_known_asset("/.well-known/ii-notification-senders");
+
+        assert_eq!(header(&response, "content-type"), Some("application/json"));
+        assert_eq!(
+            response.body(),
+            format!(r#"{{"senders":["{OWN_CANISTER_ID}"]}}"#).as_bytes()
+        );
     }
 
     #[test]
