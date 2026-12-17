@@ -61,27 +61,54 @@ test('Protects routes and recovers from a closed Internet Identity window', asyn
     await expect(page.getByText('Authenticating with Internet Identity')).not.toBeVisible();
   });
 
-  await test.step('Opens Internet Identity again after its window closes before it loads.', async () => {
-    // A page without the scripts of Internet Identity, so the first window never answers.
-    await page.context().route(
+  // A page without the scripts of Internet Identity, so its window never answers.
+  const routeSilentWindow = () =>
+    page.context().route(
       (url) => url.pathname === '/authorize',
       (route) =>
         route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>II</title>' }),
       { times: 1 },
     );
 
-    const [firstWindow] = await Promise.all([
+  await test.step('Enables the login button again after the window closes before it loads.', async () => {
+    await routeSilentWindow();
+
+    const [silentWindow] = await Promise.all([
       page.waitForEvent('popup'),
       page.getByTestId('login-btn').click(),
     ]);
-    await firstWindow.close();
+    await silentWindow.close();
 
-    const [secondWindow] = await Promise.all([
-      page.waitForEvent('popup'),
-      page.getByTestId('login-restart-btn').click(),
-    ]);
-    await secondWindow.getByRole('button', { name: 'Create', exact: true }).waitFor();
-    await secondWindow.close();
+    await expectLoginPage(page);
+    await expect(page.getByText('Authenticating with Internet Identity')).not.toBeVisible();
+  });
+
+  await test.step('Opens Internet Identity again while its window does not answer.', async () => {
+    await routeSilentWindow();
+
+    await Promise.all([page.waitForEvent('popup'), page.getByTestId('login-btn').click()]);
+    await page.getByTestId('login-restart-btn').click();
+
+    // The signer opens Internet Identity in a named window, so the restart can load it in the
+    // window that is still open instead of a new one.
+    const identityProviderWindows = () =>
+      page
+        .context()
+        .pages()
+        .filter((other) => other !== page);
+    await expect
+      .poll(
+        async () => {
+          for (const other of identityProviderWindows()) {
+            const create = other.getByRole('button', { name: 'Create', exact: true });
+            if (await create.isVisible().catch(() => false)) return true;
+          }
+          return false;
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(true);
+    await Promise.all(identityProviderWindows().map((other) => other.close()));
 
     await expectLoginPage(page);
     await expect(page.getByText('Authenticating with Internet Identity')).not.toBeVisible();
