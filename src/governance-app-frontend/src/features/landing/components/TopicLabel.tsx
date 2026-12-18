@@ -82,7 +82,7 @@ export const TopicLabel = ({ topic, count }: Props) => {
   })();
 
   return (
-    <div className={cn('xl:pb-3.5', isGroup && 'xl:sticky xl:top-6 xl:self-start')}>
+    <div className={cn('xl:pt-1 xl:pb-3.5', isGroup && 'xl:sticky xl:top-6 xl:self-start')}>
       <h3
         className={cn(
           'font-serif text-[19px] leading-tight tracking-[-0.005em] italic',
