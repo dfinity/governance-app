@@ -14,6 +14,7 @@ vi.mock('@components/navigation/BottomNav', () => ({ BottomNav: () => <p>bottom 
 vi.mock('@components/navigation/MobileHeader', () => ({
   MobileHeader: () => <p>mobile header</p>,
 }));
+vi.mock('@hooks/useHidesBottomNav', () => ({ useHidesBottomNav: () => false }));
 
 describe('MainLayout', () => {
   it('shows the app frame and the onboarding dialogs to a signed-in user', () => {
