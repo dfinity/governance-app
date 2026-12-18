@@ -1,3 +1,4 @@
+import { PAGINATION_LIMIT_TRANSACTIONS } from '@constants/extra';
 import { QUERY_KEYS } from '@utils/query';
 import { getIcpIndexCanister } from '@common/canisters';
 
@@ -15,10 +16,14 @@ const getTransactions = async (
 
 type Transactions = Awaited<ReturnType<typeof getTransactions>>;
 
-/** The short list of the latest transactions that the accounts page shows for each account. */
+/**
+ * The latest transactions of one account, for the accounts page.
+ * The default window is the first page of the history dialog, so both views flag
+ * the same address poisoning receives.
+ */
 export const icpIndexAccountTransactionsQuery = (
   accountIdentifier: string,
-  maxResults = 5n,
+  maxResults = BigInt(PAGINATION_LIMIT_TRANSACTIONS),
 ): CertifiedQuery<Transactions> => ({
   queryKey: [QUERY_KEYS.ICP_INDEX.TRANSACTIONS, accountIdentifier, maxResults],
   queryFn: () => getTransactions(accountIdentifier, maxResults, false),
