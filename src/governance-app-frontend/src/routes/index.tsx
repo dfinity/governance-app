@@ -12,9 +12,7 @@ import { LoginStats } from '@features/login/components/LoginStats';
 
 import { Button } from '@components/button';
 import { NnsWordmark } from '@components/icons/NnsWordmark';
-import { FeatureFlag } from '@constants/featureFlags';
 import { useInternetIdentity } from '@hooks/useInternetIdentity';
-import { isFeatureFlagEnabled } from '@utils/featureFlags';
 import { isSafeInternalRedirect } from '@utils/router';
 import { cn } from '@utils/shadcn';
 import { ensureInitialized } from '@common/auth/internetIdentity';
@@ -41,8 +39,6 @@ export const Route = createFileRoute('/')({
     }
   },
   loader: ({ context }) => {
-    if (!isFeatureFlagEnabled(FeatureFlag.LandingProposals)) return;
-
     prefetchLandingRoute(context.queryClient);
   },
   staleTime: Infinity,
@@ -67,15 +63,10 @@ function LoginPage() {
   const [isVideoReady, setIsVideoReady] = useState(false);
   const baseVideoRef = useRef<HTMLVideoElement>(null);
   const coreVideoRef = useRef<HTMLVideoElement>(null);
-  // The open proposals move the statistics from the hero into the proposals section.
-  const showProposals = isFeatureFlagEnabled(FeatureFlag.LandingProposals);
-  // With the proposals, the hero is shorter, so the art is smaller and moves to the right.
-  const artPosition = showProposals
-    ? 'md:translate-x-1/3 xl:translate-x-[64%] 2xl:translate-x-[80%] 3xl:translate-x-3/4'
-    : 'md:translate-x-1/3 md:-translate-y-12 xl:translate-x-1/2 2xl:translate-x-2/3 3xl:translate-x-3/4';
-  const artHeight = showProposals
-    ? 'max-h-[720px] md:max-h-[min(798px,calc(100svh-16rem))]'
-    : 'max-h-[720px] md:max-h-[798px]';
+  // The hero leaves room for the proposals below it, so the art is smaller and sits to the right.
+  const artPosition =
+    'md:translate-x-1/3 xl:translate-x-[64%] 2xl:translate-x-[80%] 3xl:translate-x-3/4';
+  const artHeight = 'max-h-[720px] md:max-h-[min(798px,calc(100svh-16rem))]';
 
   // Keep the two background video layers loosely in sync without per-frame seeking.
   // Skipped entirely when the user prefers reduced motion (the videos are hidden then).
@@ -119,7 +110,7 @@ function LoginPage() {
         )}
 
         {/* Hero */}
-        <div className={cn('relative isolate', showProposals && 'md:min-h-[calc(100svh-16rem)]')}>
+        <div className="relative isolate md:min-h-[calc(100svh-16rem)]">
           {/* Background */}
           <div className="absolute inset-0 z-0 overflow-hidden" data-testid="video-background">
             <div className="absolute inset-0 bg-background" />
@@ -127,8 +118,7 @@ function LoginPage() {
               className={cn(
                 'flex h-full w-full items-center 3xl:mx-auto 3xl:max-w-[2000px]',
                 // The art fades out above the proposals, so the hero has no hard bottom edge.
-                showProposals &&
-                  'max-md:[mask-image:linear-gradient(to_bottom,#000_62%,transparent_96%)]',
+                'max-md:[mask-image:linear-gradient(to_bottom,#000_62%,transparent_96%)]',
               )}
             >
               {/* Static image for users with reduced motion preference */}
@@ -186,29 +176,12 @@ function LoginPage() {
           </div>
 
           {/* Mobile overlay - behind content, above background */}
-          <div
-            className={cn(
-              'absolute inset-0 z-[1] md:hidden',
-              showProposals ? 'bg-background/55' : 'bg-background/20',
-            )}
-          />
+          <div className="absolute inset-0 z-[1] bg-background/55 md:hidden" />
 
           {/* Content */}
-          <div
-            className={cn(
-              'relative z-10 flex w-full flex-col justify-between px-4 pt-[calc(2.5rem+env(safe-area-inset-top))] 3xl:mx-auto 3xl:max-w-[2000px] sm:px-12 sm:pt-12',
-              showProposals
-                ? 'pb-8 md:min-h-[calc(100svh-16rem)] md:pb-9'
-                : 'min-h-dvh pb-[calc(2.5rem+env(safe-area-inset-bottom))] sm:pb-12',
-            )}
-          >
+          <div className="relative z-10 flex w-full flex-col justify-between px-4 pt-[calc(2.5rem+env(safe-area-inset-top))] pb-8 3xl:mx-auto 3xl:max-w-[2000px] sm:px-12 sm:pt-12 md:min-h-[calc(100svh-16rem)] md:pb-9">
             {/* Header Section */}
-            <div
-              className={cn(
-                'relative flex flex-col gap-6 md:gap-0',
-                showProposals ? 'md:mb-8' : 'md:mb-12',
-              )}
-            >
+            <div className="relative flex flex-col gap-6 md:mb-8 md:gap-0">
               <div className="relative flex items-start justify-between gap-4">
                 <div className="flex w-fit items-center gap-4">
                   <img
@@ -223,7 +196,7 @@ function LoginPage() {
               <h1
                 className={cn(
                   'animate-fade-up text-hero-responsive mt-4 mb-6 max-w-xl font-serif font-normal tracking-tight md:mb-0 md:max-w-3xl 2xl:max-w-4xl',
-                  showProposals ? 'text-balance md:mt-10' : 'md:mt-12 2xl:mt-30',
+                  'text-balance md:mt-10',
                 )}
               >
                 <Trans
@@ -234,14 +207,6 @@ function LoginPage() {
             </div>
 
             <div className="flex flex-1 flex-col gap-6 md:flex-col md:items-stretch md:gap-8">
-              {/* Stats Section (Desktop: Bottom / Mobile: Below Title) */}
-              {!showProposals && (
-                <LoginStats
-                  variant="hero"
-                  className="animate-fade-up animate-delay-400 order-1 mt-auto mb-4 md:order-2 md:mb-6"
-                />
-              )}
-
               {/* Login Card Section  */}
               <div className="animate-fade-up animate-delay-200 order-2 flex w-full flex-col gap-6 rounded-[6px] border border-border bg-card/95 p-5 text-card-foreground sm:p-7 md:order-1 md:my-auto md:max-w-lg md:min-w-lg">
                 <p className="login-card-responsive font-light text-pretty">
@@ -277,7 +242,7 @@ function LoginPage() {
           </div>
         </div>
 
-        {showProposals && <LandingProposals stats={<LoginStats variant="masthead" />} />}
+        <LandingProposals stats={<LoginStats />} />
       </div>
     </>
   );

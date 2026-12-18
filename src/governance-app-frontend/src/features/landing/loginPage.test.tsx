@@ -2,10 +2,9 @@ import '@/i18n/config';
 
 import { render, screen } from '@testing-library/react';
 import { type ComponentType } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  flagOn: false,
   prefetchLandingRoute: vi.fn(),
 }));
 
@@ -14,7 +13,6 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
   createFileRoute: () => (options: object) => ({ options }),
 }));
 
-vi.mock('@utils/featureFlags', () => ({ isFeatureFlagEnabled: () => mocks.flagOn }));
 vi.mock('@common/queries/routeLoaders', () => ({
   prefetchLandingRoute: mocks.prefetchLandingRoute,
 }));
@@ -24,10 +22,12 @@ vi.mock('@hooks/useInternetIdentity', () => ({
 vi.mock('@features/analytics/useSignedInProperty', () => ({ useSignedInProperty: vi.fn() }));
 vi.mock('@features/analytics/useLoginAnalytics', () => ({ useLoginAnalytics: vi.fn() }));
 vi.mock('@features/login/components/LoginStats', () => ({
-  LoginStats: ({ variant }: { variant: string }) => <p>{`stats-${variant}`}</p>,
+  LoginStats: () => <p>stats</p>,
 }));
 vi.mock('@features/landing/components/LandingProposals', () => ({
-  LandingProposals: ({ stats }: { stats: unknown }) => <section>{stats as string}</section>,
+  LandingProposals: ({ stats }: { stats: unknown }) => (
+    <section aria-label="proposals">{stats as string}</section>
+  ),
 }));
 
 const { Route } = await import('@/routes/index');
@@ -41,30 +41,15 @@ const { options } = Route as unknown as {
 await options.component.preload?.();
 const LoginPage = options.component;
 
-describe('login page with the landingProposals flag', () => {
-  beforeEach(() => {
-    mocks.flagOn = false;
-    mocks.prefetchLandingRoute.mockClear();
-  });
-
-  it('keeps the statistics in the hero and loads no proposals when the flag is off', () => {
-    options.loader({ context: { queryClient: {} } });
-    render(<LoginPage />);
-
-    expect(mocks.prefetchLandingRoute).not.toHaveBeenCalled();
-    expect(screen.getByText('stats-hero')).toBeTruthy();
-    expect(screen.queryByText('stats-masthead')).toBeNull();
-  });
-
-  it('loads the open proposals and moves the statistics into their section when the flag is on', () => {
-    mocks.flagOn = true;
+describe('login page', () => {
+  it('loads the open proposals and shows the statistics in their section', () => {
     const queryClient = {};
 
     options.loader({ context: { queryClient } });
     render(<LoginPage />);
 
     expect(mocks.prefetchLandingRoute).toHaveBeenCalledWith(queryClient);
-    expect(screen.getByText('stats-masthead')).toBeTruthy();
-    expect(screen.queryByText('stats-hero')).toBeNull();
+    expect(screen.getByRole('region', { name: 'proposals' }).textContent).toBe('stats');
+    expect(screen.getAllByText('stats')).toHaveLength(1);
   });
 });

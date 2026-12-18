@@ -12,24 +12,21 @@ import { cn } from '@utils/shadcn';
 const PARTICIPANTS = 57986;
 
 type Props = {
-  /** `hero`: large, in the login hero. `masthead`: small, beside the proposals title. */
-  variant: 'hero' | 'masthead';
   className?: string;
 };
 
-/** The governance statistics of the login page. */
-export const LoginStats = ({ variant, className }: Props) => {
+/** The governance statistics of the login page, beside the title of the open proposals. */
+export const LoginStats = ({ className }: Props) => {
   const { t } = useTranslation();
   const { tvl, formatTvl, isLoading: isTvlLoading, isError: isTvlError } = useTvlValue();
   const proposalsQuery = useGovernanceProposal();
   const totalProposals = proposalsQuery?.data?.response?.id ?? 0n;
   const allStatsReady = !isTvlLoading && !proposalsQuery?.isLoading;
-  const isHero = variant === 'hero';
 
   const stats: { label: string; skeletonClassName: string; value: ReactNode }[] = [
     {
       label: t(($) => $.login.totalProposals),
-      skeletonClassName: isHero ? 'h-7 w-30 md:h-8' : 'h-4 w-20 lg:h-5',
+      skeletonClassName: 'h-4 w-20 lg:h-5',
       value: proposalsQuery?.isError ? (
         '-/-'
       ) : (
@@ -41,14 +38,14 @@ export const LoginStats = ({ variant, className }: Props) => {
     },
     {
       label: t(($) => $.login.participants),
-      skeletonClassName: isHero ? 'h-7 w-26 md:h-8' : 'h-4 w-16 lg:h-5',
+      skeletonClassName: 'h-4 w-16 lg:h-5',
       value: (
         <AnimatedNumber value={PARTICIPANTS} formatOptions={{ minFraction: 0, maxFraction: 0 }} />
       ),
     },
     {
       label: t(($) => $.login.tvl),
-      skeletonClassName: isHero ? 'h-7 w-52 md:h-8' : 'h-4 w-32 lg:h-5',
+      skeletonClassName: 'h-4 w-32 lg:h-5',
       value:
         isTvlError || isNullish(tvl) ? '-' : <AnimatedNumber value={tvl} formatter={formatTvl} />,
     },
@@ -56,40 +53,22 @@ export const LoginStats = ({ variant, className }: Props) => {
 
   return (
     <dl
-      className={cn(
-        isHero
-          ? 'flex flex-col gap-8 md:h-13 md:flex-row md:gap-16'
-          : 'flex flex-wrap gap-x-5.5 gap-y-4 lg:h-9.5 lg:flex-nowrap lg:gap-7',
-        className,
-      )}
+      className={cn('flex flex-wrap gap-x-5.5 gap-y-4 lg:h-9.5 lg:flex-nowrap lg:gap-7', className)}
     >
       {stats.map(({ label, skeletonClassName, value }, index) => (
         <Fragment key={label}>
           {index > 0 && (
             <Separator
               orientation="vertical"
-              className={cn(
-                'hidden bg-muted-foreground/25 dark:bg-muted-foreground/50',
-                isHero ? 'md:block' : 'lg:block',
-              )}
+              className="hidden bg-muted-foreground/25 lg:block dark:bg-muted-foreground/50"
               aria-hidden={true}
             />
           )}
           <div className="flex flex-col-reverse gap-1">
-            <dt
-              className={cn(
-                'font-sans font-light text-muted-foreground',
-                isHero ? 'text-sm tracking-wider' : 'text-[11px] tracking-wide lg:text-xs',
-              )}
-            >
+            <dt className="font-sans text-[11px] font-light tracking-wide text-muted-foreground lg:text-xs">
               {label}
             </dt>
-            <dd
-              className={cn(
-                'font-mono leading-none font-medium',
-                isHero ? 'text-2xl md:text-3xl' : 'text-[15px] lg:text-lg',
-              )}
-            >
+            <dd className="font-mono text-[15px] leading-none font-medium lg:text-lg">
               {allStatsReady ? value : <Skeleton className={skeletonClassName} />}
             </dd>
           </div>
