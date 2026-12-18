@@ -26,7 +26,7 @@ export const LoginStats = ({ className }: Props) => {
   const stats: { label: string; skeletonClassName: string; value: ReactNode }[] = [
     {
       label: t(($) => $.login.totalProposals),
-      skeletonClassName: 'h-4 w-20 lg:h-5',
+      skeletonClassName: 'h-4 w-20 lg:h-[22px] lg:w-24 2xl:h-7 2xl:w-30',
       value: proposalsQuery?.isError ? (
         '-/-'
       ) : (
@@ -38,14 +38,14 @@ export const LoginStats = ({ className }: Props) => {
     },
     {
       label: t(($) => $.login.participants),
-      skeletonClassName: 'h-4 w-16 lg:h-5',
+      skeletonClassName: 'h-4 w-16 lg:h-[22px] lg:w-20 2xl:h-7 2xl:w-26',
       value: (
         <AnimatedNumber value={PARTICIPANTS} formatOptions={{ minFraction: 0, maxFraction: 0 }} />
       ),
     },
     {
       label: t(($) => $.login.tvl),
-      skeletonClassName: 'h-4 w-32 lg:h-5',
+      skeletonClassName: 'h-4 w-32 lg:h-[22px] lg:w-40 2xl:h-7 2xl:w-52',
       value:
         isTvlError || isNullish(tvl) ? '-' : <AnimatedNumber value={tvl} formatter={formatTvl} />,
     },
@@ -53,7 +53,10 @@ export const LoginStats = ({ className }: Props) => {
 
   return (
     <dl
-      className={cn('flex flex-wrap gap-x-5.5 gap-y-4 lg:h-9.5 lg:flex-nowrap lg:gap-7', className)}
+      className={cn(
+        'flex flex-wrap gap-x-5.5 gap-y-4 lg:h-11.5 lg:flex-nowrap lg:gap-7 2xl:h-13.5 2xl:gap-12',
+        className,
+      )}
     >
       {stats.map(({ label, skeletonClassName, value }, index) => (
         <Fragment key={label}>
@@ -65,10 +68,10 @@ export const LoginStats = ({ className }: Props) => {
             />
           )}
           <div className="flex flex-col-reverse gap-1">
-            <dt className="font-sans text-[11px] font-light tracking-wide text-muted-foreground lg:text-xs">
+            <dt className="font-sans text-[11px] font-light tracking-wide text-muted-foreground lg:text-[13px] 2xl:text-sm 2xl:tracking-wider">
               {label}
             </dt>
-            <dd className="font-mono text-[15px] leading-none font-medium lg:text-lg">
+            <dd className="font-mono text-[15px] leading-none font-medium lg:text-[22px] 2xl:text-[28px]">
               {allStatsReady ? value : <Skeleton className={skeletonClassName} />}
             </dd>
           </div>

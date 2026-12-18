@@ -172,7 +172,7 @@ function LoginPage() {
               </div>
             </div>
             <div className="absolute inset-0 bg-background/35 dark:bg-background/5" />
-            <div className="icp-grid-paper-overlay [--icp-grid-line:rgba(26,26,26,0.04)] dark:[--icp-grid-line:rgba(240,235,224,0.05)]" />
+            <div className="icp-grid-paper-overlay [mask-image:linear-gradient(to_bottom,#000_75%,transparent)] [--icp-grid-line:rgba(26,26,26,0.04)] dark:[--icp-grid-line:rgba(240,235,224,0.05)]" />
           </div>
 
           {/* Mobile overlay - behind content, above background */}

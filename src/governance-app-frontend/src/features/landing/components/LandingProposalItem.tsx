@@ -53,7 +53,7 @@ export const LandingProposalItem = ({ proposal, showMarks }: Props) => {
       to="/voting/proposals/$id"
       params={{ id: proposal.id! }}
       onClick={() => analytics.event(AnalyticsEvent.LandingProposalOpen, { section: 'open' })}
-      className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-sm py-4.5 outline-offset-4 lg:grid-cols-[minmax(0,1fr)_15rem_8.5rem_3.5rem] lg:gap-7"
+      className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-sm py-4.5 outline-offset-4 3xl:grid-cols-[minmax(0,1fr)_24rem_9rem_3.5rem] lg:grid-cols-[minmax(0,1fr)_15rem_8.5rem_3.5rem] lg:gap-7 2xl:grid-cols-[minmax(0,1fr)_20rem_9rem_3.5rem] 2xl:gap-12"
     >
       <div className="col-span-2 min-w-0 lg:col-span-1">
         <h4 className="line-clamp-3 font-serif text-[19px] leading-[1.3] tracking-[-0.012em] break-words transition-colors group-hover:text-primary lg:line-clamp-2 lg:text-[21px]">
@@ -124,7 +124,7 @@ export const LandingProposalItem = ({ proposal, showMarks }: Props) => {
         </span>
       </div>
 
-      <span className="inline-flex min-w-14 items-center justify-between gap-0.5 justify-self-end text-[13px] font-semibold tracking-[0.02em] text-foreground/80 transition-colors group-hover:text-primary">
+      <span className="inline-flex min-w-14 items-center justify-between gap-0.5 justify-self-end text-[13px] font-semibold tracking-[0.02em] text-foreground/80 transition-colors group-hover:text-primary lg:mt-1 lg:h-[22px] lg:self-start">
         {t(($) => $.landing.read)}
         <ChevronRight
           aria-hidden={true}
