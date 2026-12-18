@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { AccountTransactionItem } from '@features/account/components/TransactionItem';
 import { useNeuronAccountsIds } from '@features/account/hooks/useNeuronAccountsIds';
+import { buildAddressNameMap } from '@features/account/utils/addressNames';
 import { buildTrustedAddresses } from '@features/account/utils/addressPoisoning';
 import { useAccounts } from '@features/accounts/hooks/useAccounts';
 import { AddAddressModal } from '@features/addressBook/components/AddAddressModal';
@@ -23,7 +24,7 @@ import { useAddressBook } from '@hooks/addressBook/useAddressBook';
 import { useIcpIndexTransactions } from '@hooks/icpIndex/useIcpIndexTransactions';
 import { useInternetIdentity } from '@hooks/useInternetIdentity';
 import { CertifiedData } from '@typings/queries';
-import { addressBookGetAccountIdentifier, addressBookGetAddressKeys } from '@utils/addressBook';
+import { addressBookGetAccountIdentifier } from '@utils/addressBook';
 
 interface TransactionListDialogProps {
   open: boolean;
@@ -60,6 +61,7 @@ export function TransactionListDialog({
     ) ?? [];
 
   const { data: accountsData } = useAccounts();
+  const userAccounts = accountsData?.accounts ?? [];
   const addressBookQuery = useAddressBook();
   const addressBookEntries = addressBookQuery.data?.response?.named_addresses ?? [];
   const addressBookAccountIds = addressBookEntries
@@ -71,27 +73,17 @@ export function TransactionListDialog({
   // poisoning attempts that mimic recipients from unfetched older history
   // won't be flagged until those pages are loaded.
   const trustedAddresses = nonNullish(accountIdHex)
-    ? buildTrustedAddresses(accountIdHex, neuronAccountIds, allTransactions, addressBookAccountIds)
+    ? buildTrustedAddresses(accountIdHex, neuronAccountIds, allTransactions, [
+        ...addressBookAccountIds,
+        ...userAccounts.map((account) => account.accountId),
+      ])
     : new Set<string>();
   const [addressToSave, setAddressToSave] = useState<string | undefined>();
   // A failed read leaves `data` empty. Saving on top of it would wipe the stored entries.
   const canSaveAddress =
     nonNullish(addressBookQuery.data) && addressBookEntries.length < ADDRESS_BOOK_MAX_ENTRIES;
 
-  const addressNameMap = new Map<string, { name: string; source: 'account' | 'addressBook' }>();
-  for (const account of accountsData?.accounts ?? []) {
-    addressNameMap.set(account.accountId, { name: account.name, source: 'account' });
-  }
-  // The index reports an ICRC-1 counterparty by its account identifier, so an
-  // ICRC-1 entry is keyed on both the saved text and the derived identifier.
-  // The first name for a key wins, as in the other lookups of the app.
-  for (const entry of addressBookEntries) {
-    for (const key of addressBookGetAddressKeys(entry.address)) {
-      if (!addressNameMap.has(key)) {
-        addressNameMap.set(key, { name: entry.name, source: 'addressBook' });
-      }
-    }
-  }
+  const addressNameMap = buildAddressNameMap(userAccounts, addressBookEntries);
 
   return (
     <>

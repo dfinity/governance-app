@@ -30,3 +30,17 @@ export const detectTransactionType = (
 
   return TransactionType.UNKNOWN;
 };
+
+/**
+ * The other side of a transfer: the sender of a receive, the recipient of a send or a stake.
+ * Null for a mint, a burn, an approval, and a self transfer.
+ */
+export const getCounterparty = (
+  operation: IcpIndexDid.Operation,
+  type: TransactionType,
+): string | null => {
+  if (!('Transfer' in operation)) return null;
+  if (type === TransactionType.RECEIVE) return operation.Transfer.from;
+  if (type === TransactionType.SEND || type === TransactionType.STAKE) return operation.Transfer.to;
+  return null;
+};
