@@ -1,7 +1,8 @@
 import type { NeuronInfo } from '@icp-sdk/canisters/nns';
 import { nonNullish } from '@dfinity/utils';
+import { useRouter } from '@tanstack/react-router';
 import { AlertTriangle, Info } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AccountSelect } from '@features/accounts/components/AccountSelect';
@@ -20,17 +21,20 @@ import { Button } from '@components/button';
 import { Label } from '@components/Label';
 import { Spinner } from '@components/Spinner';
 import { E8Sn, ICP_TRANSACTION_FEE } from '@constants/extra';
-import { useIcpLedgerAccountBalance } from '@hooks/icpLedger';
+import { useGovernanceEconomics, useNnsGovernance } from '@hooks/governance';
+import { useIcpLedger, useIcpLedgerAccountBalance } from '@hooks/icpLedger';
 import { useIcpPrice } from '@hooks/tickers';
 import { isDeviceActionCancelled } from '@hooks/useDeviceAction';
-import { bigIntDiv } from '@utils/bigInt';
+import { useInternetIdentity } from '@hooks/useInternetIdentity';
+import { bigIntDiv, bigIntMul } from '@utils/bigInt';
 import { mapCanisterError } from '@utils/errors';
 import { getNeuronStakeAfterFeesE8s } from '@utils/neuron';
 import { errorNotification, successNotification } from '@utils/notification';
 import { roundToE8sPrecision } from '@utils/numbers';
 
 import { useClaimPendingDeviceStakes } from '../../hooks/useClaimPendingDeviceStakes';
-import { useIncreaseStake } from '../../hooks/useIncreaseStake';
+import { deviceTopUpKey, useIncreaseStake } from '../../hooks/useIncreaseStake';
+import { readPendingDeviceTopUp } from '../../utils/pendingDeviceTopUp';
 
 type Props = {
   neuron: NeuronInfo;
@@ -46,6 +50,15 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
   const [selectedAccount, setSelectedAccount] = useState<Account | undefined>();
   const [validationError, setValidationError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const router = useRouter();
+  // False after the view unmounts, for example when the user leaves during the balance check.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const { icpPrice, formatFiat } = useIcpPrice();
 
@@ -66,6 +79,38 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
   const currentStake = bigIntDiv(getNeuronStakeAfterFeesE8s(neuron), E8Sn);
 
   const accountIdentifier = neuron.fullNeuron?.accountIdentifier;
+  const { identity } = useInternetIdentity();
+  // Governance adds less than the minimum stake only on a refresh by the controller.
+  const sessionIsController =
+    nonNullish(identity) && neuron.fullNeuron?.controller === identity.getPrincipal().toText();
+  const minimumStakeE8s = useGovernanceEconomics().data?.response?.neuronMinimumStake;
+  const { canister: ledgerCanister } = useIcpLedger();
+  const { canister: governanceCanister } = useNnsGovernance();
+  const [isChecking, setIsChecking] = useState(false);
+
+  // The refresh of another caller works only when the neuron account holds at least the minimum
+  // stake above the stake, so ICP that an earlier top-up left there counts too. Reads the balance
+  // before the stake, as governance does, so a refresh between the reads can only raise the
+  // result. `undefined` when either read fails.
+  const readRequiredTopUpE8s = async (): Promise<bigint | undefined> => {
+    if (minimumStakeE8s === undefined || !ledgerCanister || !governanceCanister) return undefined;
+    if (!accountIdentifier) return undefined;
+    try {
+      const balanceE8s = await ledgerCanister.accountBalance({
+        accountIdentifier,
+        certified: true,
+      });
+      const freshNeuron = await governanceCanister.getNeuron({
+        neuronId: neuron.neuronId,
+        certified: true,
+      });
+      const stakeE8s = freshNeuron?.fullNeuron?.cachedNeuronStake;
+      if (stakeE8s === undefined) return undefined;
+      return stakeE8s + minimumStakeE8s - balanceE8s;
+    } catch {
+      return undefined;
+    }
+  };
 
   const { mutateAsync, isPending, variables } = useIncreaseStake();
   // A device top-up whose refresh failed in an earlier view: refresh it now, no balance needed.
@@ -106,6 +151,44 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
       return;
     }
 
+    const signer = getAccountSigner(selectedAccount);
+    // Read before the balance check: a recovery pass can clear the record during it.
+    const pendingTopUp =
+      signer.kind === 'ledger'
+        ? readPendingDeviceTopUp(
+            deviceTopUpKey({ signer, accountIdentifier, amount: numericAmount }),
+          )
+        : undefined;
+
+    // A retry of a landed transfer sends no new ICP, so it needs no minimum check.
+    if (!sessionIsController && !pendingTopUp?.transferred) {
+      // Locks the form and the view while the reads run.
+      const startHref = router.state.location.href;
+      setIsChecking(true);
+      onProcessingChange(true);
+      let requiredE8s: bigint | undefined;
+      try {
+        requiredE8s = await readRequiredTopUpE8s();
+      } finally {
+        setIsChecking(false);
+        onProcessingChange(false);
+      }
+      // The user chose Leave: the form can still be mounted for the exit animation.
+      if (!mountedRef.current || router.state.location.href !== startHref) return;
+      if (requiredE8s === undefined) {
+        setValidationError(t(($) => $.neuronDetailModal.increaseStake.errors.failed));
+        return;
+      }
+      if (bigIntMul(E8Sn, numericAmount) < requiredE8s) {
+        setValidationError(
+          t(($) => $.neuronDetailModal.increaseStake.errors.amountBelowMinimum, {
+            min: bigIntDiv(requiredE8s, E8Sn),
+          }),
+        );
+        return;
+      }
+    }
+
     onProcessingChange(true);
 
     const fromSubAccount =
@@ -120,7 +203,9 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
         amount: numericAmount,
         fromSubAccount,
         selectedAccountId: resolvedAccountId,
-        signer: getAccountSigner(selectedAccount),
+        signer,
+        sessionIsController,
+        pendingTopUp,
       });
 
       successNotification({
@@ -148,7 +233,7 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isPending) {
+    if (!isPending && !isChecking) {
       handleConfirm();
     }
   };
@@ -165,6 +250,7 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
             value={selectedAccountId}
             onChange={handleAccountChange}
             onAccountChange={setSelectedAccount}
+            disabled={isPending || isChecking}
             data-testid="increase-stake-account-select"
           />
         </div>
@@ -181,7 +267,7 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
           onChange={handleAmountChange}
           maxAmount={availableBalance}
           onMaxSelect={handleMaxSelect}
-          disabled={isPending}
+          disabled={isPending || isChecking}
           error={!!validationError}
           approxFiatLabel={approxFiat}
           availableLabel={t(($) => $.neuronDetailModal.increaseStake.currentAndAvailable, {
@@ -211,7 +297,7 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
         type="submit"
         size="xl"
         className="w-full"
-        disabled={isPending}
+        disabled={isPending || isChecking}
         data-testid="increase-stake-confirm-btn"
       >
         {isPending ? (
