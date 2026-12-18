@@ -21,8 +21,10 @@ The manifest of the app also declares the NNS governance canister. It has no
   in the two apps. Each app keeps its own address book.
 - `/.well-known/ii-derivation-origin` gives this origin to agents. It does not
   configure the sign-in of the web app. Only the mainnet canister serves it.
-- `get_address_book` and `set_address_book` return `AnonymousNotAllowed` for
-  the anonymous principal.
+- `get_address_book`, `set_address_book`, and the deposit notification methods
+  of the caller return `AnonymousNotAllowed` for the anonymous principal.
+- The controller-only methods in "Deposit notifications" reject every other
+  caller.
 - All other methods accept the anonymous principal.
 
 ## Units and formats
@@ -106,6 +108,38 @@ upgrade.
   a rate waits 5 hours before the next try, and each new failure doubles the
   wait, up to 30 days. So a gap can stay for a long time. A `fiat_symbol` that
   is not in the list above returns `UnsupportedFiatSymbol`.
+
+## Deposit notifications
+
+A user can ask for a notification on their devices when ICP arrives in their
+account. Internet Identity delivers the notifications. The user gives consent
+in Internet Identity, in the web app. This canister does not send
+notifications yet.
+
+Do not call `subscribe_deposit_notifications` or
+`unsubscribe_deposit_notifications` for a user unless the user asks for that
+change.
+
+- `subscribe_deposit_notifications` (update) adds the caller to the
+  subscribers. A second call keeps the first subscribe time. The canister has a
+  maximum number of subscribers. At the maximum, a new caller gets
+  `TooManySubscribers`.
+- `unsubscribe_deposit_notifications` (update) removes the caller. It does not
+  revoke the consent in Internet Identity. A call for a caller that is not
+  subscribed also returns `Ok`.
+- `get_deposit_notifications_status` (query) returns when the caller
+  subscribed, in Unix seconds, or nothing if the caller is not subscribed.
+- `get_deposit_notifications_counters` (query) returns the number of
+  subscribers and the state of the ledger scan. It holds no principals. The
+  scan fields stay empty until the canister scans the ledger.
+- `get_notification_metrics` (query) returns the delivery counts, hour by hour.
+  Only a controller can call it.
+- `get_notification_recent_errors` (query) returns the last errors. They hold
+  user principals and user data. Only a controller can call it.
+- Internet Identity calls `_internet_identity_notification_content`,
+  `_internet_identity_notification_received`, and
+  `_internet_identity_notification_opened`. They answer only Internet Identity
+  and the recipient. An agent does not need them.
 
 ## HTTP
 
