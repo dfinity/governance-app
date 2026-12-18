@@ -58,7 +58,7 @@ export const LoginStats = ({ variant, className }: Props) => {
     <dl
       className={cn(
         isHero
-          ? 'flex flex-col gap-8 md:h-13 md:flex-row md:gap-16'
+          ? 'flex flex-col gap-8 wrap-anywhere md:@min-[44rem]:h-13 md:@min-[44rem]:flex-row md:@min-[44rem]:gap-16 md:@min-[44rem]:wrap-normal'
           : 'flex flex-wrap gap-x-5.5 gap-y-4 lg:h-9.5 lg:flex-nowrap lg:gap-7',
         className,
       )}
@@ -70,7 +70,7 @@ export const LoginStats = ({ variant, className }: Props) => {
               orientation="vertical"
               className={cn(
                 'hidden bg-muted-foreground/25 dark:bg-muted-foreground/50',
-                isHero ? 'md:block' : 'lg:block',
+                isHero ? 'md:@min-[44rem]:block' : 'lg:block',
               )}
               aria-hidden={true}
             />

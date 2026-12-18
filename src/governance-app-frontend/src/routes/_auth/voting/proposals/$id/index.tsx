@@ -159,13 +159,17 @@ function ProposalDetailsRouteComponent() {
                           {timeLeft.length > 0 && (
                             <Badge variant="secondary" className="gap-1.5 font-normal">
                               <Clock className="h-3.5 w-3.5" />
-                              {t(($) => $.proposal.timeLeft, { timeLeft })}
+                              <span className="truncate">
+                                {t(($) => $.proposal.timeLeft, { timeLeft })}
+                              </span>
                             </Badge>
                           )}
                           <Badge variant="secondary" className="gap-1.5 font-normal">
                             <Tag className="h-3.5 w-3.5" />
-                            {Topic[proposal.topic] ??
-                              t(($) => $.proposal.unknownTopic, { id: proposal.topic })}
+                            <span className="truncate">
+                              {Topic[proposal.topic] ??
+                                t(($) => $.proposal.unknownTopic, { id: proposal.topic })}
+                            </span>
                           </Badge>
                           {nonNullish(proposal.proposer) && (
                             <ProposerBadge
@@ -179,7 +183,7 @@ function ProposalDetailsRouteComponent() {
                               href={proposalUrl.href}
                               target="_blank"
                               rel="nofollow ugc noopener noreferrer"
-                              className="no-underline"
+                              className="max-w-full no-underline"
                             >
                               <Badge
                                 variant="secondary"

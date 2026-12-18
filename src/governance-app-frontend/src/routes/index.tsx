@@ -210,19 +210,19 @@ function LoginPage() {
               )}
             >
               <div className="relative flex items-start justify-between gap-4">
-                <div className="flex w-fit items-center gap-4">
+                <div className="flex w-fit min-w-0 items-center gap-4">
                   <img
                     src="/infinity-mark.png"
                     alt=""
                     aria-hidden={true}
-                    className="h-7 w-auto lg:h-8"
+                    className="h-7 w-auto shrink-0 lg:h-8"
                   />
-                  <NnsWordmark className="h-[1.625rem] w-auto text-foreground lg:h-7" />
+                  <NnsWordmark className="h-[1.625rem] w-auto min-w-0 shrink text-foreground lg:h-7" />
                 </div>
               </div>
               <h1
                 className={cn(
-                  'animate-fade-up text-hero-responsive mt-4 mb-6 max-w-xl font-serif font-normal tracking-tight md:mb-0 md:max-w-3xl 2xl:max-w-4xl',
+                  'animate-fade-up text-hero-responsive mt-4 mb-6 max-w-xl font-serif font-normal tracking-tight wrap-anywhere md:mb-0 md:max-w-3xl 2xl:max-w-4xl',
                   showProposals ? 'text-balance md:mt-10' : 'md:mt-12 2xl:mt-30',
                 )}
               >
@@ -233,7 +233,7 @@ function LoginPage() {
               </h1>
             </div>
 
-            <div className="flex flex-1 flex-col gap-6 md:flex-col md:items-stretch md:gap-8">
+            <div className="@container flex flex-1 flex-col gap-6 md:flex-col md:items-stretch md:gap-8">
               {/* Stats Section (Desktop: Bottom / Mobile: Below Title) */}
               {!showProposals && (
                 <LoginStats
@@ -243,8 +243,8 @@ function LoginPage() {
               )}
 
               {/* Login Card Section  */}
-              <div className="animate-fade-up animate-delay-200 order-2 flex w-full flex-col gap-6 rounded-[6px] border border-border bg-card/95 p-5 text-card-foreground sm:p-7 md:order-1 md:my-auto md:max-w-lg md:min-w-lg">
-                <p className="login-card-responsive font-light text-pretty">
+              <div className="animate-fade-up animate-delay-200 order-2 flex w-full flex-col gap-6 rounded-[6px] border border-border bg-card/95 p-5 text-card-foreground sm:p-7 md:order-1 md:my-auto md:max-w-lg md:min-w-[min(var(--container-lg),100%)]">
+                <p className="login-card-responsive font-light text-pretty wrap-anywhere">
                   {t(($) => $.login.accessText)}
                 </p>
 
