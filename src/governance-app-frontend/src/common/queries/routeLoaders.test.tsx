@@ -6,6 +6,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PAGINATION_LIMIT_TRANSACTIONS } from '@constants/extra';
 import { mockNeuron } from '@fixtures/neuron';
 
 const PRINCIPAL = Principal.fromText('2vxsx-fae');
@@ -184,12 +185,16 @@ describe('route loader prefetching', () => {
       expect(getAddressBook).toHaveBeenCalledTimes(2);
     });
 
-    it('reads only the short transaction lists on the page.', async () => {
+    it('reads the same transaction window as the page.', async () => {
       await prefetchAccountsRoute(testQueryClient(), { subaccounts: true, ledgerDevice: true });
 
       await waitFor(() => expect(getTransactions).toHaveBeenCalledTimes(6));
 
-      expect(getTransactions.mock.calls.every(([{ maxResults }]) => maxResults === 5n)).toBe(true);
+      expect(
+        getTransactions.mock.calls.every(
+          ([{ maxResults }]) => maxResults === BigInt(PAGINATION_LIMIT_TRANSACTIONS),
+        ),
+      ).toBe(true);
     });
 
     it('skips the accounts of a disabled feature.', async () => {

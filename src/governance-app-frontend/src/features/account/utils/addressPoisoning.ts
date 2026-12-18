@@ -10,6 +10,10 @@
 
 import { IcpIndexDid } from '@icp-sdk/canisters/ledger/icp';
 
+import { detectTransactionType } from '@features/transactions/utils/transactionType';
+
+import { TransactionType } from '../types';
+
 const PREFIX_MATCH_LENGTH = 4;
 const SUFFIX_MATCH_LENGTH = 2;
 const SMALL_AMOUNT_THRESHOLD_E8S = 100_000n;
@@ -54,7 +58,7 @@ export const isSuspiciousAddress = (
  * Trusted means any address the user owns or has intentionally interacted with:
  * - The user's own account identifier.
  * - Neuron sub-account identifiers (controlled by the user).
- * - Address book entries, as account identifiers.
+ * - Known account identifiers: address book entries and the user's other accounts.
  * - Destination addresses from outgoing (SEND) transactions (any amount).
  * - Source addresses from incoming (RECEIVE) transactions whose amount exceeds
  *   the poisoning threshold (small incoming transfers are excluded to avoid
@@ -68,9 +72,9 @@ export const buildTrustedAddresses = (
   userAccountId: string,
   neuronAccountIds: Set<string>,
   transactions: Array<IcpIndexDid.Transaction>,
-  addressBookAccountIds: Iterable<string> = [],
+  knownAccountIds: Iterable<string> = [],
 ): Set<string> => {
-  const trusted = new Set<string>([userAccountId, ...neuronAccountIds, ...addressBookAccountIds]);
+  const trusted = new Set<string>([userAccountId, ...neuronAccountIds, ...knownAccountIds]);
 
   for (const tx of transactions) {
     if (!('Transfer' in tx.operation)) continue;
@@ -85,4 +89,40 @@ export const buildTrustedAddresses = (
   }
 
   return trusted;
+};
+
+/**
+ * Finds the incoming transactions of one account that look like address
+ * poisoning. The trusted set comes from the same transactions, so the result
+ * has the limitation of `buildTrustedAddresses`: only loaded history counts.
+ */
+export const findSuspiciousTransactionIds = ({
+  accountId,
+  neuronAccountIds,
+  transactions,
+  knownAccountIds,
+}: {
+  accountId: string;
+  neuronAccountIds: Set<string>;
+  transactions: Array<IcpIndexDid.TransactionWithId>;
+  knownAccountIds: Iterable<string>;
+}): Set<bigint> => {
+  const trusted = buildTrustedAddresses(
+    accountId,
+    neuronAccountIds,
+    transactions.map((tx) => tx.transaction),
+    knownAccountIds,
+  );
+
+  const suspicious = new Set<bigint>();
+  for (const { id, transaction } of transactions) {
+    const { operation } = transaction;
+    if (!('Transfer' in operation)) continue;
+    if (detectTransactionType(operation, accountId, neuronAccountIds) !== TransactionType.RECEIVE)
+      continue;
+    if (isSuspiciousAddress(operation.Transfer.from, operation.Transfer.amount.e8s, trusted)) {
+      suspicious.add(id);
+    }
+  }
+  return suspicious;
 };

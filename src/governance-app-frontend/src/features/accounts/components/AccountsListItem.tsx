@@ -8,10 +8,16 @@ import { DepositICPModal } from '@features/account/components/DepositICPModal';
 import { SendICPButton } from '@features/account/components/SendICPButton';
 import { useNeuronAccountsIds } from '@features/account/hooks/useNeuronAccountsIds';
 import { TransactionType } from '@features/account/types';
+import { buildAddressNameMap } from '@features/account/utils/addressNames';
+import { findSuspiciousTransactionIds } from '@features/account/utils/addressPoisoning';
 import { AnalyticsEvent } from '@features/analytics/events';
 import { analytics } from '@features/analytics/service';
 import { TransactionListDialog } from '@features/transactions/components/TransactionListDialog';
-import { detectTransactionType, getAmountE8s } from '@features/transactions/utils/transactionType';
+import {
+  detectTransactionType,
+  getAmountE8s,
+  getCounterparty,
+} from '@features/transactions/utils/transactionType';
 import { txConfig } from '@features/transactions/utils/txConfig';
 
 import { Badge } from '@components/badge';
@@ -26,11 +32,11 @@ import { useAddressBook } from '@hooks/addressBook/useAddressBook';
 import { useIcpIndexAccountsTransactions } from '@hooks/icpIndex';
 import { useIcpPrice } from '@hooks/tickers';
 import { useHideBalances } from '@hooks/useHideBalances';
-import { addressBookMatchesAddress } from '@utils/addressBook';
+import { addressBookGetAccountIdentifier } from '@utils/addressBook';
 import { bigIntDiv } from '@utils/bigInt';
 import { secondsToDate } from '@utils/date';
 import { shortenId } from '@utils/id';
-import { formatNumber } from '@utils/numbers';
+import { formatNumber, formatSmallAmount } from '@utils/numbers';
 
 import { GetTokens } from '@/dev/GetTokens';
 
@@ -202,18 +208,32 @@ function LastTransaction({ accountId }: { accountId: string }) {
 
   if (txQuery.isLoading || addressBookQuery.isLoading) return <Skeleton className="h-5 w-full" />;
 
-  const rawTx = txQuery.byAccountId[accountId]?.data?.response?.transactions[0];
-  if (!rawTx) {
+  const transactions = txQuery.byAccountId[accountId]?.data?.response?.transactions ?? [];
+  if (transactions.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">{t(($) => $.accounts.noTransactionsYet)}</p>
     );
   }
 
+  const addressNames = buildAddressNameMap(userAccounts, addressBookEntries);
+  const suspiciousIds = findSuspiciousTransactionIds({
+    accountId,
+    neuronAccountIds,
+    transactions,
+    knownAccountIds: [
+      ...userAccounts.map((account) => account.accountId),
+      ...addressBookEntries
+        .map((entry) => addressBookGetAccountIdentifier(entry.address))
+        .filter(nonNullish),
+    ],
+  });
+  // The line skips spam, so a poisoning sender never becomes the account's summary.
+  const rawTx = transactions.find((tx) => !suspiciousIds.has(tx.id)) ?? transactions[0];
+  const suspicious = suspiciousIds.has(rawTx.id);
+
   const { operation, created_at_time, timestamp: txTimestamp } = rawTx.transaction;
   const type = detectTransactionType(operation, accountId, neuronAccountIds);
   if (type === TransactionType.UNKNOWN) return null;
-
-  const transfer = 'Transfer' in operation ? operation.Transfer : null;
 
   const amountE8s = getAmountE8s(operation)!;
   const nanos = created_at_time[0]?.timestamp_nanos ?? txTimestamp[0]?.timestamp_nanos ?? 0n;
@@ -222,21 +242,15 @@ function LastTransaction({ accountId }: { accountId: string }) {
   const amountICP = bigIntDiv(amountE8s, E8Sn);
   const amount = hidden
     ? SENSITIVE_PLACEHOLDER.sm
-    : t(($) => $.common.inIcp, { value: formatNumber(amountICP) });
+    : t(($) => $.common.inIcp, { value: formatSmallAmount(amountICP) });
 
-  const { amountClasses, latestLabelKey, addressDirection } = txConfig[type];
-  const counterparty = nonNullish(addressDirection)
-    ? type === TransactionType.RECEIVE
-      ? transfer!.from
-      : transfer!.to
-    : null;
-  const userAccount = counterparty ? userAccounts.find((a) => a.accountId === counterparty) : null;
-  const addressBookName = counterparty
-    ? addressBookEntries.find((entry) => addressBookMatchesAddress(entry.address, counterparty))
-        ?.name
-    : null;
-  const address =
-    userAccount?.name ?? addressBookName ?? (counterparty ? shortenId(counterparty, 8) : '');
+  const config = txConfig[type];
+  const amountClasses = suspicious ? 'text-muted-foreground' : config.amountClasses;
+  const latestLabelKey = suspicious ? 'latestReceivedUnrecognized' : config.latestLabelKey;
+  const counterparty = getCounterparty(operation, type);
+  const address = nonNullish(counterparty)
+    ? (addressNames.get(counterparty)?.name ?? shortenId(counterparty, 8))
+    : '';
 
   return (
     <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
