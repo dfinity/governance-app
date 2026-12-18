@@ -14,6 +14,7 @@ type Props = {
   value?: string;
   onChange: (accountId: string) => void;
   onAccountChange?: (account: Account | undefined) => void;
+  disabled?: boolean;
   'data-testid'?: string;
 };
 
@@ -22,6 +23,7 @@ export function AccountSelect({
   value,
   onChange,
   onAccountChange,
+  disabled,
   'data-testid': testId,
 }: Props) {
   const { t } = useTranslation();
@@ -48,6 +50,7 @@ export function AccountSelect({
       value={selectedAccount?.accountId ?? ''}
       onChange={(e) => onChange(e.target.value)}
       className="w-full"
+      disabled={disabled}
       data-testid={testId}
     >
       {accounts.map((account) => (

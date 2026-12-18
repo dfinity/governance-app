@@ -52,6 +52,16 @@ describe('claimDeviceStake', () => {
     );
   });
 
+  it('returns the existing neuron when governance refuses the claim retry as a refresh', async () => {
+    mocks.claimOrRefreshNeuronFromAccount.mockRejectedValue(
+      new UnrecognizedTypeError(
+        'Unrecognized ClaimOrRefresh error in {"command":[{"Error":{"error_message":"Only the controller can refresh neuron 42 unless its account balance is below its stake or exceeds it by at least the minimum stake (100000000 e8s).","error_type":11}}]}',
+      ),
+    );
+
+    await expect(claimDeviceStake({ controller, memo: 7n })).resolves.toBe(42n);
+  });
+
   it('throws when the call failed', async () => {
     mocks.claimOrRefreshNeuronFromAccount.mockRejectedValue(new Error('offline'));
 

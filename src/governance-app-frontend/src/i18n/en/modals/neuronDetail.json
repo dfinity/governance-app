@@ -19,6 +19,8 @@
     "success": "Successfully added {{amount}} ICP to your neuron.",
     "errors": {
       "amountTooLow": "Enter an amount greater than zero.",
+      "amountBelowMinimum": "Add at least {{min}} ICP to this neuron.",
+      "earlierTransferUnknown": "An earlier transfer to this neuron may have gone through. Check the stake, then try again.",
       "insufficientBalance": "Insufficient balance.",
       "failed": "Failed to top up neuron. Please try again."
     },
