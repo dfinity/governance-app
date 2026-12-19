@@ -34,17 +34,17 @@ export const TotalStakedCard = () => {
 
   return (
     <Card className="gap-3 py-4">
-      <CardContent className="@container">
+      <CardContent>
         <p className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
           {t(($) => $.home.totalStaked)}
         </p>
         {isTvlLoading ? (
           <Skeleton className="h-8 w-40" />
         ) : (
-          // The line has a fixed height, so the percentage wraps out of sight when it does not
-          // fit next to the value. Below 11rem the value alone does not fit, so the line grows.
-          <div className="flex h-8 flex-wrap items-baseline gap-x-2 overflow-y-clip @max-[11rem]:h-auto">
-            <p className="text-2xl font-semibold text-foreground @max-[11rem]:wrap-anywhere">
+          // A long value wraps. The negative margin of the percentage gives its own line no
+          // height, so the percentage wraps out of sight when it does not fit next to the value.
+          <div className="flex min-h-8 flex-wrap items-baseline gap-x-2 overflow-y-clip">
+            <p className="min-w-0 text-2xl font-semibold wrap-anywhere text-foreground">
               {nonNullish(tvl) ? (
                 // The hidden final value sizes the slot, so the percentage does not move while
                 // the number counts up.
@@ -63,7 +63,7 @@ export const TotalStakedCard = () => {
               )}
             </p>
             {nonNullish(stakedPercentage) && (
-              <p className="text-sm font-normal text-muted-foreground">
+              <p className="-mb-5 text-sm font-normal whitespace-nowrap text-muted-foreground">
                 {t(($) => $.home.ofSupply, {
                   value: formatNumber(stakedPercentage, { minFraction: 1, maxFraction: 1 }),
                 })}

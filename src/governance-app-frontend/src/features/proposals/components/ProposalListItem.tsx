@@ -110,12 +110,14 @@ export function ProposalListItem({
             {timeLeft.length > 0 && (
               <Badge variant="secondary" className="gap-1.5 font-normal">
                 <Clock className="size-3.5" />
-                <span className="truncate">{t(($) => $.proposal.timeLeft, { timeLeft })}</span>
+                <span className="wrap-anywhere whitespace-normal">
+                  {t(($) => $.proposal.timeLeft, { timeLeft })}
+                </span>
               </Badge>
             )}
             <Badge variant="secondary" className="gap-1.5 font-normal">
               <Tag className="size-3.5" />
-              <span className="truncate">
+              <span className="wrap-anywhere whitespace-normal">
                 {Topic[proposal.topic] ?? t(($) => $.proposal.unknownTopic, { id: proposal.topic })}
               </span>
             </Badge>

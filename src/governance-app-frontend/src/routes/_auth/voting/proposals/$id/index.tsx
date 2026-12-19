@@ -159,14 +159,14 @@ function ProposalDetailsRouteComponent() {
                           {timeLeft.length > 0 && (
                             <Badge variant="secondary" className="gap-1.5 font-normal">
                               <Clock className="h-3.5 w-3.5" />
-                              <span className="truncate">
+                              <span className="wrap-anywhere whitespace-normal">
                                 {t(($) => $.proposal.timeLeft, { timeLeft })}
                               </span>
                             </Badge>
                           )}
                           <Badge variant="secondary" className="gap-1.5 font-normal">
                             <Tag className="h-3.5 w-3.5" />
-                            <span className="truncate">
+                            <span className="wrap-anywhere whitespace-normal">
                               {Topic[proposal.topic] ??
                                 t(($) => $.proposal.unknownTopic, { id: proposal.topic })}
                             </span>
