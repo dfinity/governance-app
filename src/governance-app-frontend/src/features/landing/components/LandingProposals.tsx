@@ -44,8 +44,8 @@ export const LandingProposals = ({ stats }: { stats: ReactNode }) => {
 
   return (
     <section aria-labelledby={TITLE_ID} className="relative z-10 3xl:mx-auto 3xl:max-w-[2000px]">
-      <div className="px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-12 sm:pb-30">
-        <div className="grid gap-6 border-t-2 border-foreground pt-7 pb-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end lg:gap-12 dark:border-foreground/75">
+      <div className="@container px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-12 sm:pb-30">
+        <div className="grid gap-6 border-t-2 border-foreground pt-7 pb-6 lg:@min-[48rem]:grid-cols-[minmax(0,1fr)_auto] lg:@min-[48rem]:items-end lg:@min-[48rem]:gap-12 dark:border-foreground/75">
           <h2
             id={TITLE_ID}
             className="font-serif text-[2.125rem] leading-[1.05] tracking-tight text-balance sm:text-[2.5rem] lg:text-[2.75rem]"
