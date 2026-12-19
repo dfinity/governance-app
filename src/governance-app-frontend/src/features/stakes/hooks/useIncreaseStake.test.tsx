@@ -6,6 +6,7 @@ import {
   TxDuplicateError,
   TxTooOldError,
 } from '@icp-sdk/canisters/ledger/icp';
+import { UnrecognizedTypeError } from '@icp-sdk/canisters/nns';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -36,6 +37,12 @@ const mocks = vi.hoisted(() => ({
   runOnDevice: vi.fn(),
   runApprovedDeviceCall: vi.fn(),
   analyticsEvent: vi.fn(),
+  authenticated: true,
+  waitForRecoveryPass: vi.fn(),
+}));
+
+vi.mock('./useClaimPendingDeviceStakes', () => ({
+  waitForRecoveryPass: mocks.waitForRecoveryPass,
 }));
 
 vi.mock('@common/canisters', () => ({
@@ -69,7 +76,11 @@ vi.mock('@dfinity/utils', async (importOriginal) => ({
   nowInBigIntNanoSeconds: () => BigInt(++clock),
 }));
 vi.mock('@hooks/governance', () => ({
-  useNnsGovernance: () => ({ canister: mocks.iiGovernance, ready: true, authenticated: true }),
+  useNnsGovernance: () => ({
+    canister: mocks.iiGovernance,
+    ready: true,
+    authenticated: mocks.authenticated,
+  }),
 }));
 vi.mock('@hooks/icpLedger', () => ({
   useIcpLedger: () => ({ canister: mocks.iiLedger, ready: true, authenticated: true }),
@@ -118,6 +129,8 @@ const flush = () =>
 describe('useIncreaseStake', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    mocks.authenticated = true;
+    mocks.waitForRecoveryPass.mockResolvedValue(undefined);
     pendingTopUps.clear();
     clearDeviceApprovals();
     mocks.getIcpLedgerCanister.mockResolvedValue(mocks.deviceLedger);
@@ -234,6 +247,70 @@ describe('useIncreaseStake', () => {
     });
   });
 
+  it('refreshes with the session a neuron that the session controls, after a device transfer', async () => {
+    const { result } = renderIncreaseStake();
+
+    await act(() =>
+      result.current.mutateAsync({
+        ...params,
+        amount: 0.5,
+        signer: DEVICE_SIGNER,
+        sessionIsController: true,
+      }),
+    );
+
+    expect(mocks.deviceLedger.transfer).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: 50_000_000n }),
+    );
+    expect(mocks.iiGovernance.claimOrRefreshNeuron).toHaveBeenCalledWith({
+      neuronId: 42n,
+      by: { NeuronIdOrSubaccount: {} },
+    });
+    expect(mocks.anonymousGovernance.claimOrRefreshNeuron).not.toHaveBeenCalled();
+  });
+
+  it('transfers nothing for a controller refresh while the session client is anonymous', async () => {
+    mocks.authenticated = false;
+    const { result } = renderIncreaseStake();
+
+    await expect(
+      act(() =>
+        result.current.mutateAsync({ ...params, signer: DEVICE_SIGNER, sessionIsController: true }),
+      ),
+    ).rejects.toThrow();
+    expect(mocks.deviceLedger.transfer).not.toHaveBeenCalled();
+    expect(mocks.iiLedger.transfer).not.toHaveBeenCalled();
+  });
+
+  it('succeeds when the refresh shows that a landed top-up is already in the stake', async () => {
+    mocks.anonymousGovernance.claimOrRefreshNeuron.mockRejectedValue(
+      new UnrecognizedTypeError(
+        'Unrecognized ClaimOrRefresh error in {"command":[{"Error":{"error_message":"Only the controller can refresh neuron 42 unless its account balance is below its stake or exceeds it by at least the minimum stake (100000000 e8s).","error_type":11}}]}',
+      ),
+    );
+    const { result } = renderIncreaseStake();
+
+    await act(() => result.current.mutateAsync({ ...params, signer: DEVICE_SIGNER }));
+
+    expect(mocks.anonymousGovernance.claimOrRefreshNeuron).toHaveBeenCalled();
+    expect(pendingTopUps.size).toBe(0);
+  });
+
+  it('does not refresh a transferred top-up that a running recovery pass added', async () => {
+    const key = ['aaaaa-aa', NEURON_ACCOUNT, '500000000'].join('|');
+    pendingTopUps.set(key, { neuronId: '42', amount: '5', createdAt: '7', transferred: true });
+    mocks.waitForRecoveryPass.mockImplementation(async () => {
+      pendingTopUps.delete(key);
+    });
+    const { result } = renderIncreaseStake();
+
+    await act(() => result.current.mutateAsync({ ...params, signer: DEVICE_SIGNER }));
+
+    expect(mocks.deviceLedger.transfer).not.toHaveBeenCalled();
+    expect(mocks.anonymousGovernance.claimOrRefreshNeuron).not.toHaveBeenCalled();
+    expect(mocks.iiGovernance.claimOrRefreshNeuron).not.toHaveBeenCalled();
+  });
+
   it('keeps the createdAt of a cancelled device top-up across a view unmount', async () => {
     // The dialog is cancelled before the device answers; the transfer never ran.
     mocks.runApprovedDeviceCall.mockRejectedValueOnce(new DeviceActionCancelledError());
@@ -289,6 +366,44 @@ describe('useIncreaseStake', () => {
     expect(mocks.analyticsEvent).toHaveBeenCalledWith('ledger_device_top_up', {
       amount_range: '1-10',
     });
+  });
+
+  it('sends no second transfer when recovery cleared the record that the form read', async () => {
+    const record = { neuronId: '42', amount: '5', createdAt: '7', transferred: true };
+    const { result } = renderIncreaseStake();
+
+    await act(() =>
+      result.current.mutateAsync({ ...params, signer: DEVICE_SIGNER, pendingTopUp: record }),
+    );
+
+    expect(mocks.deviceLedger.transfer).not.toHaveBeenCalled();
+    expect(mocks.anonymousGovernance.claimOrRefreshNeuron).not.toHaveBeenCalled();
+  });
+
+  it('stops when the unconfirmed record that the form read is gone', async () => {
+    const record = { neuronId: '42', amount: '5', createdAt: '7', transferred: false };
+    const { result } = renderIncreaseStake();
+
+    await expect(
+      act(() =>
+        result.current.mutateAsync({ ...params, signer: DEVICE_SIGNER, pendingTopUp: record }),
+      ),
+    ).rejects.toThrow('may have gone through');
+    expect(mocks.deviceLedger.transfer).not.toHaveBeenCalled();
+  });
+
+  it('stops instead of signing a transfer that another tab saved for the same amount', async () => {
+    const key = ['aaaaa-aa', NEURON_ACCOUNT, '500000000'].join('|');
+    pendingTopUps.set(key, { neuronId: '42', amount: '5', createdAt: '9', transferred: false });
+    const record = { neuronId: '42', amount: '5', createdAt: '7', transferred: false };
+    const { result } = renderIncreaseStake();
+
+    await expect(
+      act(() =>
+        result.current.mutateAsync({ ...params, signer: DEVICE_SIGNER, pendingTopUp: record }),
+      ),
+    ).rejects.toThrow('may have gone through');
+    expect(mocks.deviceLedger.transfer).not.toHaveBeenCalled();
   });
 
   it('retries only the refresh once the device transfer went through', async () => {

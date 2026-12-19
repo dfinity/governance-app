@@ -37,8 +37,8 @@ const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 const CLOCK_SYNC_TIMEOUT_MS = 10_000;
 // A larger jump of the local clock since the sync makes the clock offset stale.
 const CLOCK_JUMP_MS = 1_000;
-// Where `@icp-sdk/auth` 5 and the versions before it kept the session. Version 10 keeps its own
-// in the same store, under other keys.
+// Where `@icp-sdk/auth` 5 and the versions before it kept the session. Version 10 and later keep
+// their own in the same store, under other keys.
 const AUTH_DB_NAME = 'auth-client-db';
 const AUTH_STORE_NAME = 'ic-keyval';
 const LEGACY_SESSION_KEYS = ['identity', 'delegation', 'iv'];
@@ -347,7 +347,7 @@ const replaceAuthClient = (): AuthClient => {
 };
 
 // Removes the session of `@icp-sdk/auth` 5, which the upgrade left in the store that version 10
-// shares. It never throws, and the first session read does not wait for it.
+// and later share. It never throws, and the first session read does not wait for it.
 const removeLegacySession = () => {
   try {
     const request = indexedDB.open(AUTH_DB_NAME);
@@ -474,9 +474,9 @@ const signIn = (client: AuthClient) => {
 /**
  * Opens the Internet Identity popup. Call it from a user interaction, or the browser blocks it.
  *
- * A second call during the login starts it again. A popup closed before it loads keeps the
- * sign-in waiting for 2 minutes (`@icp-sdk/signer` 6.0.0). A new client takes the signer channel,
- * which ends the sign-in that waits.
+ * A second call during the login starts it again, for a popup that is lost behind other windows.
+ * A new client takes the signer channel, which ends the sign-in that waits. A popup that closes
+ * ends the sign-in on its own, also before it loads.
  */
 export const login = () => {
   const client = authClient;

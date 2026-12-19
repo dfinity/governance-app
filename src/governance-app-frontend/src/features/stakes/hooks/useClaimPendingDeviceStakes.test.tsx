@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => ({
   clearPendingDeviceTopUp: vi.fn(),
   successNotification: vi.fn(),
   runOnDevice: vi.fn(),
+  sessionGovernance: { claimOrRefreshNeuron: vi.fn() },
+  authenticated: false,
 }));
 
 vi.mock('@common/canisters', () => ({
@@ -39,6 +41,12 @@ vi.mock('../utils/pendingDeviceTopUp', () => ({
 }));
 vi.mock('@utils/notification', () => ({ successNotification: mocks.successNotification }));
 vi.mock('@common/ledger/deviceQueue', () => ({ runOnDevice: mocks.runOnDevice }));
+vi.mock('@hooks/governance', () => ({
+  useNnsGovernance: () => ({
+    canister: mocks.sessionGovernance,
+    authenticated: mocks.authenticated,
+  }),
+}));
 
 const renderClaim = (enabled = true) => {
   const queryClient = new QueryClient();
@@ -56,6 +64,7 @@ const renderClaim = (enabled = true) => {
 describe('useClaimPendingDeviceStakes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.authenticated = false;
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     mocks.getAnonymousNnsGovernanceCanister.mockResolvedValue({
       claimOrRefreshNeuronFromAccount: mocks.claimOrRefreshNeuronFromAccount,
@@ -182,6 +191,130 @@ describe('useClaimPendingDeviceStakes', () => {
       neuronId: 42n,
       by: { NeuronIdOrSubaccount: {} },
     });
+    expect(mocks.successNotification).not.toHaveBeenCalled();
+  });
+
+  it('keeps every top-up record when an anonymous refresh adds nothing', async () => {
+    const now = BigInt(Date.now()) * 1_000_000n;
+    const twoDays = 2n * 24n * 60n * 60n * 1_000_000_000n;
+    mocks.readAllPendingDeviceTopUps.mockReturnValue({
+      small: { neuronId: '42', amount: '0.5', createdAt: '1', transferred: true },
+      old: {
+        neuronId: '43',
+        amount: '6',
+        createdAt: (now - twoDays).toString(),
+        transferred: false,
+      },
+    });
+    mocks.claimOrRefreshNeuron.mockRejectedValue(
+      new UnrecognizedTypeError(
+        'Unrecognized ClaimOrRefresh error in {"command":[{"Error":{"error_message":"Only the controller can refresh neuron 42 unless its account balance is below its stake or exceeds it by at least the minimum stake (100000000 e8s).","error_type":11}}]}',
+      ),
+    );
+    renderClaim();
+
+    await waitFor(() => expect(mocks.claimOrRefreshNeuron).toHaveBeenCalledTimes(2));
+    // The pass ends after its calls: wait one tick before reading what it cleared.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mocks.clearPendingDeviceTopUp).not.toHaveBeenCalled();
+    expect(console.warn).not.toHaveBeenCalled();
+    expect(mocks.successNotification).not.toHaveBeenCalled();
+  });
+
+  it('drops an old unconfirmed top-up when the signed-in refresh adds nothing', async () => {
+    mocks.authenticated = true;
+    const now = BigInt(Date.now()) * 1_000_000n;
+    const twoDays = 2n * 24n * 60n * 60n * 1_000_000_000n;
+    const old = (now - twoDays).toString();
+    mocks.readAllPendingDeviceTopUps.mockReturnValue({
+      old: { neuronId: '43', amount: '6', createdAt: old, transferred: false },
+    });
+    mocks.sessionGovernance.claimOrRefreshNeuron.mockRejectedValue(
+      new UnrecognizedTypeError(
+        'Unrecognized ClaimOrRefresh error in {"command":[{"Error":{"error_message":"Only the controller can refresh neuron 42 unless its account balance is below its stake or exceeds it by at least the minimum stake (100000000 e8s).","error_type":11}}]}',
+      ),
+    );
+    renderClaim();
+
+    await waitFor(() => expect(mocks.clearPendingDeviceTopUp).toHaveBeenCalledWith('old', old));
+    expect(mocks.successNotification).not.toHaveBeenCalled();
+  });
+
+  it('forgets a transferred top-up of at least 1 ICP that another refresh added', async () => {
+    mocks.readAllPendingDeviceTopUps.mockReturnValue({
+      settled: { neuronId: '42', amount: '5', createdAt: '1', transferred: true },
+    });
+    mocks.claimOrRefreshNeuron.mockRejectedValue(
+      new UnrecognizedTypeError(
+        'Unrecognized ClaimOrRefresh error in {"command":[{"Error":{"error_message":"Only the controller can refresh neuron 42 unless its account balance is below its stake or exceeds it by at least the minimum stake (100000000 e8s).","error_type":11}}]}',
+      ),
+    );
+    renderClaim();
+
+    await waitFor(() => expect(mocks.clearPendingDeviceTopUp).toHaveBeenCalledWith('settled', '1'));
+    expect(mocks.successNotification).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the top-ups with the signed-in session', async () => {
+    mocks.authenticated = true;
+    mocks.sessionGovernance.claimOrRefreshNeuron.mockResolvedValue(42n);
+    mocks.readAllPendingDeviceTopUps.mockReturnValue({
+      small: { neuronId: '42', amount: '0.5', createdAt: '1', transferred: true },
+    });
+    renderClaim();
+
+    await waitFor(() => expect(mocks.clearPendingDeviceTopUp).toHaveBeenCalledWith('small', '1'));
+    expect(mocks.sessionGovernance.claimOrRefreshNeuron).toHaveBeenCalledWith({
+      neuronId: 42n,
+      by: { NeuronIdOrSubaccount: {} },
+    });
+    expect(mocks.claimOrRefreshNeuron).not.toHaveBeenCalled();
+  });
+
+  it('runs a signed-in pass after an anonymous pass when the session signs in', async () => {
+    let refuse!: (error: unknown) => void;
+    mocks.claimOrRefreshNeuron.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      }),
+    );
+    mocks.sessionGovernance.claimOrRefreshNeuron.mockResolvedValue(42n);
+    mocks.readAllPendingDeviceTopUps.mockReturnValue({
+      small: { neuronId: '42', amount: '0.5', createdAt: '1', transferred: true },
+    });
+    const { rerender } = renderClaim();
+    await waitFor(() => expect(mocks.claimOrRefreshNeuron).toHaveBeenCalled());
+
+    mocks.authenticated = true;
+    rerender();
+    refuse(
+      new UnrecognizedTypeError(
+        'Unrecognized ClaimOrRefresh error in {"command":[{"Error":{"error_message":"Only the controller can refresh neuron 42 unless its account balance is below its stake or exceeds it by at least the minimum stake (100000000 e8s).","error_type":11}}]}',
+      ),
+    );
+
+    await waitFor(() => expect(mocks.clearPendingDeviceTopUp).toHaveBeenCalledWith('small', '1'));
+    expect(mocks.sessionGovernance.claimOrRefreshNeuron).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mocks.successNotification).toHaveBeenCalledTimes(1));
+  });
+
+  it('reloads the neurons after it refreshes an unconfirmed top-up, with no toast', async () => {
+    mocks.readAllPendingDeviceTopUps.mockReturnValue({
+      young: {
+        neuronId: '42',
+        amount: '5',
+        createdAt: Date.now().toString() + '000000',
+        transferred: false,
+      },
+    });
+    mocks.claimOrRefreshNeuron.mockResolvedValue(42n);
+    const { invalidateQueries } = renderClaim();
+
+    await waitFor(() =>
+      expect(invalidateQueries).toHaveBeenCalledWith({
+        queryKey: [QUERY_KEYS.NNS_GOVERNANCE.NEURONS],
+      }),
+    );
     expect(mocks.successNotification).not.toHaveBeenCalled();
   });
 

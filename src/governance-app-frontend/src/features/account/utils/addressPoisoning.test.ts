@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildTrustedAddresses, isSuspiciousAddress } from './addressPoisoning';
+import {
+  buildTrustedAddresses,
+  findSuspiciousTransactionIds,
+  isSuspiciousAddress,
+} from './addressPoisoning';
 
 // 64-char hex addresses for testing. Prefix = first 4 chars, suffix = last 2 chars.
 const TRUSTED_ADDRESS = 'aaaa1111111111111111111111111111111111111111111111111111111111ff';
@@ -108,5 +112,55 @@ describe('buildTrustedAddresses', () => {
     const result = buildTrustedAddresses(USER_ACCOUNT, new Set(), []);
     expect(result.size).toBe(1);
     expect(result.has(USER_ACCOUNT)).toBe(true);
+  });
+});
+
+describe('findSuspiciousTransactionIds', () => {
+  const USER = 'cccc000000000000000000000000000000000000000000000000000000000000';
+  const withId = (id: bigint, transaction: ReturnType<typeof mockTransfer>) => ({
+    id,
+    transaction,
+  });
+
+  it('flags a small receive from a lookalike of a recipient in the history', () => {
+    const transactions = [
+      withId(3n, mockTransfer(SIMILAR_ADDRESS, USER, BELOW_THRESHOLD)),
+      withId(2n, mockTransfer(USER, TRUSTED_ADDRESS, 500_000_000n)),
+      withId(1n, mockTransfer(DIFFERENT_PREFIX, USER, BELOW_THRESHOLD)),
+    ];
+
+    const ids = findSuspiciousTransactionIds({
+      accountId: USER,
+      neuronAccountIds: new Set(),
+      transactions,
+      knownAccountIds: [],
+    });
+
+    expect([...ids]).toEqual([3n]);
+  });
+
+  it('flags a lookalike of a known account that is not in the history', () => {
+    const ids = findSuspiciousTransactionIds({
+      accountId: USER,
+      neuronAccountIds: new Set(),
+      transactions: [withId(1n, mockTransfer(SIMILAR_ADDRESS, USER, BELOW_THRESHOLD))],
+      knownAccountIds: [TRUSTED_ADDRESS],
+    });
+
+    expect([...ids]).toEqual([1n]);
+  });
+
+  it('does not flag a small receive from a known account', () => {
+    const ids = findSuspiciousTransactionIds({
+      accountId: USER,
+      neuronAccountIds: new Set(),
+      transactions: [
+        withId(2n, mockTransfer(SIMILAR_ADDRESS, USER, BELOW_THRESHOLD)),
+        withId(1n, mockTransfer(USER, TRUSTED_ADDRESS, 500_000_000n)),
+      ],
+      knownAccountIds: [SIMILAR_ADDRESS],
+    });
+
+    expect(ids.size).toBe(0);
   });
 });

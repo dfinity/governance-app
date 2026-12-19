@@ -20,6 +20,15 @@ export const txConfig: Record<
     amountClasses: string;
     sign: string;
     labelKey: 'sent' | 'received' | 'staked' | 'minted' | 'selfTransfer' | 'burned' | 'approved';
+    /** The label with the user's account, for a list that mixes accounts. */
+    rowLabelKey:
+      | 'rowSent'
+      | 'rowReceived'
+      | 'rowStaked'
+      | 'rowMinted'
+      | 'rowSelfTransfer'
+      | 'rowBurned'
+      | 'rowApproved';
     latestLabelKey:
       | 'latestSent'
       | 'latestReceived'
@@ -38,6 +47,7 @@ export const txConfig: Record<
     amountClasses: 'text-emerald-800 dark:text-emerald-400',
     sign: '+',
     labelKey: 'received',
+    rowLabelKey: 'rowReceived',
     latestLabelKey: 'latestReceived',
     addressDirection: 'fromAddress',
   },
@@ -47,6 +57,7 @@ export const txConfig: Record<
     amountClasses: 'text-red-800 dark:text-red-400',
     sign: '-',
     labelKey: 'sent',
+    rowLabelKey: 'rowSent',
     latestLabelKey: 'latestSent',
     addressDirection: 'toAddress',
   },
@@ -56,6 +67,7 @@ export const txConfig: Record<
     amountClasses: 'text-red-800 dark:text-red-400',
     sign: '-',
     labelKey: 'staked',
+    rowLabelKey: 'rowStaked',
     latestLabelKey: 'latestStaked',
     addressDirection: 'intoAddress',
   },
@@ -65,6 +77,7 @@ export const txConfig: Record<
     amountClasses: 'text-muted-foreground',
     sign: '',
     labelKey: 'selfTransfer',
+    rowLabelKey: 'rowSelfTransfer',
     latestLabelKey: 'latestSelfTransfer',
     addressDirection: null,
   },
@@ -75,6 +88,7 @@ export const txConfig: Record<
     amountClasses: 'text-emerald-800 dark:text-emerald-400',
     sign: '+',
     labelKey: 'minted',
+    rowLabelKey: 'rowMinted',
     latestLabelKey: 'latestMinted',
     addressDirection: null,
   },
@@ -84,6 +98,7 @@ export const txConfig: Record<
     amountClasses: 'text-red-800 dark:text-red-400',
     sign: '-',
     labelKey: 'burned',
+    rowLabelKey: 'rowBurned',
     latestLabelKey: 'latestBurned',
     addressDirection: null,
   },
@@ -93,6 +108,7 @@ export const txConfig: Record<
     amountClasses: 'text-muted-foreground',
     sign: '',
     labelKey: 'approved',
+    rowLabelKey: 'rowApproved',
     latestLabelKey: 'latestApproved',
     addressDirection: null,
   },
@@ -102,6 +118,7 @@ export const txConfig: Record<
     amountClasses: 'text-muted-foreground',
     sign: '',
     labelKey: 'sent',
+    rowLabelKey: 'rowSent',
     latestLabelKey: 'latestSent',
     addressDirection: null,
   },

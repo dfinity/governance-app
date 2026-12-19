@@ -100,4 +100,10 @@ export interface AccountTransaction {
   timestamp: number;
   accountId: string;
   accountName: string;
+  /** The sender of a receive, the recipient of a send or a stake. */
+  counterparty: string | null;
+  /** The user's name for the counterparty: one of their accounts or an address book entry. */
+  counterpartyName?: string;
+  /** An incoming transfer that looks like address poisoning. */
+  suspicious: boolean;
 }
