@@ -24,31 +24,49 @@ The library reads canister environment variables. It has no init arguments.
 
 ## Mainnet settings
 
-The Orbit station is the controller on mainnet, so only an Orbit request can set the variables.
-`scripts/release-prod` upgrades the wasm only. It does not change the settings.
+Set these variables before you enable sends on mainnet. `scripts/release-prod` upgrades the wasm only.
+It does not change the settings.
 
-The native settings of an Orbit external canister (`ConfigureExternalCanister` with
-`NativeSettings`) have no `environment_variables` field. A request that calls `update_settings` of
-the management canister (`aaaaa-aa`) is the possible path:
+Only a controller can set the variables. The controllers are the Orbit station and NNS root (see
+[DEPLOY.md](/docs/DEPLOY.md#controllers)), and neither can set them directly:
 
-```candid
-(record {
-  canister_id = principal "mc7vh-sqaaa-aaaai-q33na-cai";
-  settings = record {
-    environment_variables = opt vec {
-      record { name = "notification_sender"; value = "rdmx6-jaaaa-aaaaa-aaadq-cai" };
-      record { name = "notification_origin"; value = "https://nns.icp.net" };
-      record { name = "notification_derivation_origin"; value = "https://nns.ic0.app" };
-    };
-  };
-})
-```
+- The native settings of an Orbit external canister have no `environment_variables` field.
+- Orbit rejects the management canister as the target of an external call, so it cannot call
+  `update_settings` there.
+- The canister settings of an NNS proposal have no `environment_variables` field.
 
-Do this before the canister sends notifications. If `notification_origin` or `notification_sender`
-is not set, the library drops each new send, and the notification is lost. If II refuses the
-sender or the frontend (`NotAuthorizedSender`, `NotListedFrontend`), the library keeps the
-notifications in its outbox until the configuration is correct. In both cases,
-`get_notification_metrics` reports the `misconfigured` reason.
+Orbit can change the controllers, so use a temporary controller:
+
+1. Create an Orbit request that adds the principal of the operator as a controller. Another team
+   member approves it.
+
+   ```bash
+   dfx-orbit request canister update-settings mc7vh-sqaaa-aaaai-q33na-cai --add-controller <PRINCIPAL>
+   ```
+
+2. Set the variables with the identity of the operator:
+
+   ```bash
+   icp canister settings update mc7vh-sqaaa-aaaai-q33na-cai --network ic --identity <IDENTITY> \
+     --add-environment-variable notification_sender=rdmx6-jaaaa-aaaaa-aaadq-cai \
+     --add-environment-variable notification_origin=https://nns.icp.net \
+     --add-environment-variable notification_derivation_origin=https://nns.ic0.app
+   ```
+
+3. Create an Orbit request that removes the temporary controller, and get it approved:
+
+   ```bash
+   dfx-orbit request canister update-settings mc7vh-sqaaa-aaaai-q33na-cai --remove-controller <PRINCIPAL>
+   ```
+
+4. Check that only the two usual controllers are left.
+
+The temporary controller has full control of the canister. Keep the time between steps 1 and 3 short.
+
+If `notification_origin` or `notification_sender` is not set, the library drops each new send, and the
+notification is lost. If II refuses the sender or the frontend (`NotAuthorizedSender`,
+`NotListedFrontend`), the library keeps the notifications in its outbox until the configuration is
+correct. In both cases, `get_notification_metrics` reports the `misconfigured` reason.
 
 ## Local network
 
