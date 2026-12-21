@@ -70,10 +70,42 @@ Orbit can change the controllers, so use a temporary controller:
 
 The temporary controller has full control of the canister. Keep the time between steps 1 and 3 short.
 
-If `notification_origin` or `notification_sender` is not set, the library drops each new send, and the
-notification is lost. If II refuses the sender or the frontend (`NotAuthorizedSender`,
+If `notification_origin` or `notification_sender` is not set, the ledger scan stops (see
+[Ledger scan](#ledger-scan)), and the library drops each new send. If II refuses the sender or the frontend (`NotAuthorizedSender`,
 `NotListedFrontend`), the library keeps the notifications in its outbox until the configuration is
 correct. In both cases, `get_notification_metrics` reports the `misconfigured` reason.
+
+## Ledger scan
+
+Each minute, the canister reads the new blocks of the ICP ledger
+([scan.rs](/src/governance-app-backend/src/deposit_notifications/scan.rs)). It sends a notification
+for a block if all these conditions are true:
+
+- The block is a transfer, an ICRC-2 `transfer_from`, or a mint. The sender and the receiver are
+  different accounts.
+- The receiver is the main account of a subscriber. Other subaccounts do not count.
+- The amount is 0.1 ICP or more.
+- The block is not older than 24 hours, and not older than the subscription.
+- The user got fewer than 5 notifications in the current one-hour window. The scan drops the rest.
+  An upgrade of the canister starts new windows.
+
+The cursor is the next block to read. These rules apply to it:
+
+- The first scan sets the cursor to the end of the chain, so it sends nothing about old blocks.
+- The cursor moves only past blocks that the scan processed. After a failed call to the ledger or to
+  an archive, the next scan tries again from the same block.
+- If there is no subscriber, or if `notification_origin` or `notification_sender` is not set, the scan
+  makes no call and clears the cursor. When it can send again, it starts at the end of the chain. So
+  the canister never sends a backlog, and a deposit before that first scan gives no notification.
+
+One scan reads at most 2,000 blocks. The ledger gets about 12,000 blocks in a day (December 2026).
+
+If a user unsubscribes, the scan sends nothing new. A notification that is already in the outbox of
+the library can still arrive.
+
+`get_deposit_notifications_counters` returns the cursor, the time of the last successful scan, and the
+number of failed scans. If the canister can send and the last success is more than a few minutes old,
+the scan has a problem.
 
 ## Local network
 
@@ -84,5 +116,5 @@ has II `release-2026-12-04` (backend), which can.
 ## Stable memory
 
 See [stable_memory.rs](/src/governance-app-backend/src/stable_memory.rs). Memory 4 holds the
-subscribers. Memory 5 is for the cursor of the ledger scan. Memories 10 to 14 belong to the
+subscribers. Memory 5 holds the state of the ledger scan. Memories 10 to 14 belong to the
 library.

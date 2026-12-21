@@ -7,9 +7,7 @@ use std::cell::RefCell;
 /// Each stable structure has its own ID. Never reuse or change an ID, because the data stays
 /// in stable memory across upgrades.
 ///
-/// - 0 to 3: in use, below.
-/// - 4: the deposit notification subscribers.
-/// - 5: reserved for the cursor of the ledger scan for deposit notifications.
+/// - 0 to 5: in use, below.
 /// - 6 to 9: free.
 /// - 10 to 14: the `identity-notifications` library, below.
 pub const USER_DATA_MEMORY_ID: MemoryId = MemoryId::new(0);
@@ -17,6 +15,7 @@ pub const ICP_TO_USD_MONTH_HISTORY_MEMORY_ID: MemoryId = MemoryId::new(1);
 pub const ICP_TO_USD_DAILY_HISTORY_MEMORY_ID: MemoryId = MemoryId::new(2);
 pub const USD_TO_FIAT_DAILY_HISTORY_MEMORY_ID: MemoryId = MemoryId::new(3);
 pub const DEPOSIT_NOTIFICATION_SUBSCRIBERS_MEMORY_ID: MemoryId = MemoryId::new(4);
+pub const DEPOSIT_NOTIFICATION_SCAN_MEMORY_ID: MemoryId = MemoryId::new(5);
 
 /// The memories of the `identity-notifications` library. Pass the same IDs on every upgrade.
 /// Other IDs point the library at empty memories, and the queued notifications are lost.

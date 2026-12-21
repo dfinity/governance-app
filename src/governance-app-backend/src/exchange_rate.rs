@@ -1,7 +1,7 @@
 pub mod cache;
 pub mod daily_history;
 pub mod month_history;
-mod time;
+pub mod time;
 pub mod xrc_client;
 
 #[cfg(test)]

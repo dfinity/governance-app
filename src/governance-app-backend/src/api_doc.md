@@ -113,8 +113,12 @@ upgrade.
 
 A user can ask for a notification on their devices when ICP arrives in their
 account. Internet Identity delivers the notifications. The user gives consent
-in Internet Identity, in the web app. This canister does not send
-notifications yet.
+in Internet Identity, in the web app.
+
+Each minute, this canister reads the new blocks of the ICP ledger. It sends a
+notification for a transfer or a mint of 0.1 ICP or more to the main account of
+a subscriber. A user gets at most 5 notifications in one hour. The canister
+sends no notification for a deposit from before the subscription.
 
 Do not call `subscribe_deposit_notifications` or
 `unsubscribe_deposit_notifications` for a user unless the user asks for that
@@ -130,8 +134,10 @@ change.
 - `get_deposit_notifications_status` (query) returns when the caller
   subscribed, in Unix seconds, or nothing if the caller is not subscribed.
 - `get_deposit_notifications_counters` (query) returns the number of
-  subscribers and the state of the ledger scan. It holds no principals. The
-  scan fields stay empty until the canister scans the ledger.
+  subscribers and the state of the ledger scan. It holds no principals.
+  `scan_cursor` is the next block that the canister reads. It is empty while
+  the canister does not scan, because it has no subscribers or no notification
+  configuration.
 - `get_notification_metrics` (query) returns the delivery counts, hour by hour.
   Only a controller can call it.
 - `get_notification_recent_errors` (query) returns the last errors. They hold
