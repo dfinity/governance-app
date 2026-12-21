@@ -407,6 +407,17 @@ describe('NotificationsSection', () => {
     await expectSwitch('off');
   });
 
+  it('reads the subscription again when the user returns to the tab', async () => {
+    actor.subscribed = true;
+    renderSection();
+    await expectSwitch('on');
+
+    // Another tab turned it off.
+    actor.subscribed = false;
+    returnToTab();
+    await expectSwitch('off');
+  });
+
   it('stays hidden without support when the user returns to the tab or to Settings', async () => {
     auth.requestNotificationConsent.mockResolvedValue('unsupported');
     const { client, unmount } = renderSection();

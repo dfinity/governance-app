@@ -8,6 +8,7 @@ export const useDepositNotifications = () => {
 
   return useQueryThenUpdateCall({
     ...depositNotificationsQuery(identity?.getPrincipal().toText()),
-    options: { enabled: !!identity },
+    // The user can change the subscription in another tab or on another device.
+    options: { enabled: !!identity, staleTime: 0, refetchOnWindowFocus: true },
   });
 };
