@@ -11,10 +11,12 @@ export const notificationConsentQuery = (principal: string | undefined) =>
   queryOptions<NotificationConsentStatus>({
     queryKey: [QUERY_KEYS.INTERNET_IDENTITY.NOTIFICATION_CONSENT, principal],
     queryFn: async () => ((await isNotificationConsentGranted()) ? 'granted' : 'missing'),
-    // The user can change the consent in Internet Identity or in the NNS dapp.
-    staleTime: 0,
-    // A read does not report `unsupported`, so it would show the hidden section again.
-    refetchOnWindowFocus: ({ state }) => state.data !== 'unsupported',
+    // The user can change the consent in Internet Identity or in the NNS dapp. But a read does not
+    // report `unsupported`, so that answer stays until the page reloads, or the hidden section
+    // would show again.
+    staleTime: ({ state }) => (state.data === 'unsupported' ? Infinity : 0),
+    gcTime: Infinity,
+    refetchOnWindowFocus: true,
     retry: (failureCount, error) => !(error instanceof SessionGoneError) && failureCount < 1,
   });
 

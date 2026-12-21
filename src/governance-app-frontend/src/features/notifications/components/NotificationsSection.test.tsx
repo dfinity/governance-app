@@ -76,17 +76,20 @@ const returnToTab = () =>
     focusManager.setFocused(true);
   });
 
-const renderSection = () => {
-  // As in the app, where no query loads again on focus by default.
-  const client = new QueryClient({
+// As in the app, where no query loads again on focus by default.
+const createClient = () =>
+  new QueryClient({
     defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
   });
-  return render(
+
+const renderSection = (client = createClient()) => {
+  const view = render(
     <QueryClientProvider client={client}>
       <LoginConsent />
       <NotificationsSection />
     </QueryClientProvider>,
   );
+  return { ...view, client };
 };
 
 const findSwitch = () => screen.findByRole('switch', { name: 'Toggle ICP deposit notifications' });
@@ -319,15 +322,21 @@ describe('NotificationsSection', () => {
     await expectSwitch('off');
   });
 
-  it('stays hidden without support when the user returns to the tab', async () => {
+  it('stays hidden without support when the user returns to the tab or to Settings', async () => {
     auth.requestNotificationConsent.mockResolvedValue('unsupported');
-    renderSection();
+    const { client, unmount } = renderSection();
     fireEvent.click(await findSwitch());
     await waitFor(() => expect(screen.queryByText('Notifications')).toBeNull());
 
     const reads = auth.isNotificationConsentGranted.mock.calls.length;
     returnToTab();
     expect(auth.isNotificationConsentGranted).toHaveBeenCalledTimes(reads);
+
+    unmount();
+    renderSection(client);
+    await act(async () => undefined);
+    expect(auth.isNotificationConsentGranted).toHaveBeenCalledTimes(reads);
+    expect(screen.queryByText('Notifications')).toBeNull();
   });
 
   it('turns on when the login consent arrives after the section loads', async () => {
