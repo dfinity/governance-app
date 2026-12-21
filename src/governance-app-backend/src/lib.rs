@@ -24,6 +24,7 @@ fn init() {
     assets::certify_assets_hook();
     exchange_rate::init_exchange_rate_timer();
     init_notifications();
+    deposit_notifications::init_scan_timer();
 }
 
 #[post_upgrade]
@@ -31,6 +32,7 @@ fn post_upgrade() {
     assets::certify_assets_hook();
     exchange_rate::init_exchange_rate_timer();
     init_notifications();
+    deposit_notifications::init_scan_timer();
 }
 
 /// No timer survives an upgrade, so `post_upgrade` must call this too, or the queued

@@ -3,16 +3,28 @@
 //! Internet Identity delivers the notifications. The user gives consent there, in the frontend.
 //! This store only records who asked this canister for deposit notifications. To unsubscribe
 //! does not revoke the consent in Internet Identity.
+//!
+//! `scan` reads the ICP ledger and sends the notifications.
+
+mod deposit;
+mod ledger_client;
+mod outbox;
+mod rate_limit;
+mod scan;
+
+pub use scan::init_scan_timer;
 
 use candid::{CandidType, Principal};
+use ic_ledger_types::{AccountIdentifier, DEFAULT_SUBACCOUNT};
 use ic_stable_structures::StableBTreeMap;
 use serde::Deserialize;
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 use crate::stable_memory::{get_memory, Memory, DEPOSIT_NOTIFICATION_SUBSCRIBERS_MEMORY_ID};
 
-/// The maximum number of subscribers. Each subscriber costs one entry in stable memory and, later,
-/// one account in each ledger scan.
+/// The maximum number of subscribers. Each subscriber costs one entry in stable memory and
+/// one entry in the account index on the heap.
 pub const MAX_SUBSCRIBERS: u64 = 100_000;
 
 #[derive(CandidType, Clone, Debug, Deserialize, Eq, PartialEq)]
@@ -44,7 +56,8 @@ pub enum GetDepositNotificationsStatusResponse {
 #[derive(CandidType, Clone, Debug, Deserialize, Eq, PartialEq)]
 pub struct DepositNotificationsCounters {
     pub subscriber_count: u64,
-    /// The next ledger block that the scan reads. `None` until the scan runs.
+    /// The next ledger block that the scan reads. `None` until the scan runs, and while nobody
+    /// can get a notification.
     pub scan_cursor: Option<u64>,
     /// When the last scan succeeded, in Unix seconds. `None` until a scan succeeds.
     pub last_scan_success_seconds: Option<u64>,
@@ -56,6 +69,15 @@ thread_local! {
     /// The subscribers, with the time they subscribed in Unix seconds.
     static SUBSCRIBERS: RefCell<StableBTreeMap<Principal, u64, Memory>> =
         RefCell::new(StableBTreeMap::init(get_memory(DEPOSIT_NOTIFICATION_SUBSCRIBERS_MEMORY_ID)));
+
+    /// The main account of each subscriber. An account is a hash, so it does not give the
+    /// principal. `None` until the first search after an install or an upgrade.
+    static SUBSCRIBERS_BY_ACCOUNT: RefCell<Option<BTreeMap<AccountIdentifier, Principal>>> =
+        const { RefCell::new(None) };
+}
+
+fn main_account(principal: &Principal) -> AccountIdentifier {
+    AccountIdentifier::new(principal, &DEFAULT_SUBACCOUNT)
 }
 
 /// Subscribes `caller`. A second call keeps the first subscribe time.
@@ -81,6 +103,9 @@ fn subscribe_with_limit(
             return SubscribeDepositNotificationsResponse::TooManySubscribers { limit };
         }
         subscribers.insert(caller, now_seconds);
+        update_account_index(|index| {
+            index.insert(main_account(&caller), caller);
+        });
         SubscribeDepositNotificationsResponse::Ok(DepositNotificationsStatus {
             subscribed_at_seconds: Some(now_seconds),
         })
@@ -93,6 +118,9 @@ pub fn unsubscribe(caller: Principal) -> UnsubscribeDepositNotificationsResponse
         return UnsubscribeDepositNotificationsResponse::AnonymousNotAllowed;
     }
     SUBSCRIBERS.with_borrow_mut(|subscribers| subscribers.remove(&caller));
+    update_account_index(|index| {
+        index.remove(&main_account(&caller));
+    });
     UnsubscribeDepositNotificationsResponse::Ok
 }
 
@@ -105,12 +133,52 @@ pub fn status(caller: Principal) -> GetDepositNotificationsStatusResponse {
     })
 }
 
+struct Subscriber {
+    principal: Principal,
+    subscribed_at_seconds: u64,
+}
+
+fn has_subscribers() -> bool {
+    SUBSCRIBERS.with_borrow(|subscribers| !subscribers.is_empty())
+}
+
+/// Returns the subscriber with the main account `account`.
+fn find_subscriber(account: &AccountIdentifier) -> Option<Subscriber> {
+    let principal = SUBSCRIBERS_BY_ACCOUNT.with_borrow_mut(|index| {
+        index
+            .get_or_insert_with(build_account_index)
+            .get(account)
+            .copied()
+    })?;
+    SUBSCRIBERS
+        .with_borrow(|subscribers| subscribers.get(&principal))
+        .map(|subscribed_at_seconds| Subscriber {
+            principal,
+            subscribed_at_seconds,
+        })
+}
+
+fn build_account_index() -> BTreeMap<AccountIdentifier, Principal> {
+    SUBSCRIBERS.with_borrow(|subscribers| {
+        subscribers
+            .keys()
+            .map(|principal| (main_account(&principal), principal))
+            .collect()
+    })
+}
+
+/// Changes the account index, if it exists.
+fn update_account_index(update: impl FnOnce(&mut BTreeMap<AccountIdentifier, Principal>)) {
+    SUBSCRIBERS_BY_ACCOUNT.with_borrow_mut(|index| index.as_mut().map(update));
+}
+
 pub fn counters() -> DepositNotificationsCounters {
+    let scan = scan::state();
     DepositNotificationsCounters {
         subscriber_count: SUBSCRIBERS.with_borrow(|subscribers| subscribers.len()),
-        scan_cursor: None,
-        last_scan_success_seconds: None,
-        scan_failure_count: 0,
+        scan_cursor: scan.cursor,
+        last_scan_success_seconds: scan.last_success_seconds,
+        scan_failure_count: scan.failure_count,
     }
 }
 
@@ -130,6 +198,7 @@ pub fn require_controller(
 #[cfg(test)]
 fn clear() {
     SUBSCRIBERS.with_borrow_mut(|subscribers| subscribers.clear_new());
+    SUBSCRIBERS_BY_ACCOUNT.set(None);
 }
 
 #[cfg(test)]
@@ -244,7 +313,7 @@ mod tests {
     }
 
     #[test]
-    fn counters_have_no_scan_data_yet() {
+    fn counters_have_no_scan_data_before_the_first_scan() {
         clear();
         subscribe(user(1), 100);
         subscribe(user(2), 100);
