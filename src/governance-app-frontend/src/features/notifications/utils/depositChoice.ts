@@ -11,9 +11,13 @@ let lastChoice: string | undefined;
  */
 export const startDepositChoice = (): (() => boolean) => {
   const choice = crypto.randomUUID();
+  // Still there when the browser refuses the write.
+  const previous = getStorageItem(DEPOSIT_NOTIFICATIONS_CHOICE_KEY);
   lastChoice = choice;
   setStorageItem(DEPOSIT_NOTIFICATIONS_CHOICE_KEY, choice);
-  const stored = getStorageItem(DEPOSIT_NOTIFICATIONS_CHOICE_KEY);
 
-  return () => lastChoice === choice && getStorageItem(DEPOSIT_NOTIFICATIONS_CHOICE_KEY) === stored;
+  return () => {
+    const stored = getStorageItem(DEPOSIT_NOTIFICATIONS_CHOICE_KEY);
+    return lastChoice === choice && (stored === choice || stored === previous);
+  };
 };
