@@ -250,6 +250,29 @@ describe('NotificationsSection', () => {
     expect(actor.subscribe_deposit_notifications).not.toHaveBeenCalled();
   });
 
+  it('stays hidden without support when an older consent read ends later', async () => {
+    let endRead: (granted: boolean) => void = () => undefined;
+    renderSection();
+    const element = await findSwitch();
+    auth.isNotificationConsentGranted.mockReturnValue(
+      new Promise((resolve) => {
+        endRead = resolve;
+      }),
+    );
+    returnToTab();
+    auth.requestNotificationConsent.mockResolvedValue('unsupported');
+    fireEvent.click(element);
+    await waitFor(() => expect(screen.queryByText('Notifications')).toBeNull());
+
+    expect(auth.isNotificationConsentGranted).toHaveBeenCalledTimes(2);
+    // React Query tells the components in a later task.
+    await act(async () => {
+      endRead(true);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByText('Notifications')).toBeNull();
+  });
+
   it('offers a new sign-in when Internet Identity has no session', async () => {
     auth.isNotificationConsentGranted.mockRejectedValue(new SessionGoneError());
     renderSection();

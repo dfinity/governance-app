@@ -60,8 +60,10 @@ export const DepositNotificationsRow = () => {
 
     if (result === 'unsupported') {
       infoNotification({ description: t(($) => $.notifications.consent.unsupported) });
-      // Hides the section.
-      queryClient.setQueryData(notificationConsentQuery(account).queryKey, 'unsupported');
+      // Hides the section. A read that started before must not show it again.
+      const { queryKey } = notificationConsentQuery(account);
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData(queryKey, 'unsupported');
       return;
     }
 

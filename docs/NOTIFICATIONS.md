@@ -105,6 +105,9 @@ question could thus turn on what the user turned off. The switch always asks, al
   first login in another browser asks for the consent. If II can already deliver there, for example
   because of another app, it answers `granted` with no screen, and the app subscribes the user
   again. To prevent this, the canister must keep the opt-out.
+- The switch shows the state of the account, not of the device. In an app on the iOS Home Screen,
+  the device gets no notification until the app registers it, which needs a service worker and a
+  second tap. The app does not do this yet, so keep the flag off until it does.
 
 ## Local network
 
