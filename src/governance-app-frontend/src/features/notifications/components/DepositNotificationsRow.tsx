@@ -43,8 +43,9 @@ export const DepositNotificationsRow = () => {
   const [isAsking, setIsAsking] = useState(false);
 
   const isSubscribed = nonNullish(status.data?.response.subscribed_at_seconds[0]);
-  // Without a consent answer, the state of the backend is the best one to show.
-  const isOn = isSubscribed && consent.data !== 'missing';
+  // Without a current consent answer, the state of the backend is the best one to show. A failed
+  // read keeps the old answer in `data`.
+  const isOn = isSubscribed && (consent.isError || consent.data !== 'missing');
   const isSessionGone = consent.error instanceof SessionGoneError;
   const isBusy = isAsking || isPending;
 

@@ -663,6 +663,25 @@ describe('internetIdentity', () => {
       expect(getLoginConsent()).toBeUndefined();
     });
 
+    it.each(['before', 'after'])('drops an answer that arrives %s the logout.', async (moment) => {
+      enableDepositNotifications();
+      const { auth, getLoginConsent, consent, finishSignIn } = await setUp();
+      auth.login();
+      finishSignIn();
+      await vi.waitFor(() => expect(auth.getAuthState().status).toBe('authenticated'));
+
+      if (moment === 'before') {
+        consent.resolve({ granted: false });
+        await vi.waitFor(() => expect(getLoginConsent()).toBeDefined());
+      }
+      auth.logout();
+      await vi.waitFor(() => expect(auth.getAuthState().status).toBe('idle'));
+      consent.resolve({ granted: false });
+      await flush();
+
+      expect(getLoginConsent()).toBeUndefined();
+    });
+
     it('drops the consent of a login that a second click replaced.', async () => {
       enableDepositNotifications();
       const { auth, getLoginConsent, consent, finishSignIn } = await setUp();

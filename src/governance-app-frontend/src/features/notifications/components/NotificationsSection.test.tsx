@@ -90,12 +90,15 @@ const renderSection = () => {
 };
 
 const findSwitch = () => screen.findByRole('switch', { name: 'Toggle ICP deposit notifications' });
-const expectSwitch = (state: 'on' | 'off') =>
-  waitFor(() => {
-    const element = screen.getByRole('switch') as HTMLButtonElement;
-    expect(element.getAttribute('aria-checked')).toBe(state === 'on' ? 'true' : 'false');
-    expect(element.disabled).toBe(false);
-  });
+const expectSwitch = (state: 'on' | 'off', timeout = 1_000) =>
+  waitFor(
+    () => {
+      const element = screen.getByRole('switch') as HTMLButtonElement;
+      expect(element.getAttribute('aria-checked')).toBe(state === 'on' ? 'true' : 'false');
+      expect(element.disabled).toBe(false);
+    },
+    { timeout },
+  );
 
 describe('NotificationsSection', () => {
   beforeEach(() => {
@@ -195,6 +198,21 @@ describe('NotificationsSection', () => {
     await waitFor(() => expect(screen.getByRole('switch').ariaChecked).toBe('true'), {
       timeout: 4_000,
     });
+  });
+
+  it('shows the backend state when the consent status fails after the switch turns on', async () => {
+    auth.isNotificationConsentGranted.mockResolvedValue(false);
+    renderSection();
+    await expectSwitch('off');
+
+    auth.isNotificationConsentGranted.mockRejectedValue(new Error('offline'));
+    fireEvent.click(screen.getByRole('switch'));
+    // The read tries one more time after a second.
+    await expectSwitch('on', 4_000);
+
+    fireEvent.click(screen.getByRole('switch'));
+    await expectSwitch('off');
+    expect(actor.unsubscribe_deposit_notifications).toHaveBeenCalledTimes(1);
   });
 
   it.each([

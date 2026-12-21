@@ -28,6 +28,7 @@ import {
   requestConsent,
   setLoginConsent,
   shouldAskConsentAtLogin,
+  takeLoginConsent,
 } from './notificationConsent';
 
 /**
@@ -209,9 +210,19 @@ const authenticate = (identity: Identity, expiresAtMs: number) => {
   });
 };
 
+// Only the consent request of the current session counts.
+let consentRequest = 0;
+
+// A later login must not use the answer of an ended session, stored or still open.
+const dropLoginConsent = () => {
+  consentRequest++;
+  takeLoginConsent();
+};
+
 const clearSession = (sessionEnd?: SessionEnd) => {
   clearTimeout(expiryTimeout);
   sessionExpiresAtMs = undefined;
+  dropLoginConsent();
   setState({ status: 'idle', ...(nonNullish(sessionEnd) && { sessionEnd }) });
 };
 
@@ -468,17 +479,14 @@ let loginAttempt = 0;
  * Asks for the notification consent in the Internet Identity window of the sign-in. The sign-in
  * never waits for the answer, which can arrive long after it, and never fails with it.
  */
-const askConsentWithSignIn = async (
-  client: AuthClient,
-  signedIn: Promise<Identity>,
-  attempt: number,
-) => {
+const askConsentWithSignIn = async (client: AuthClient, signedIn: Promise<Identity>) => {
+  const request = consentRequest;
   const consent = requestConsent(client);
 
   try {
     const identity = await signedIn;
     const result = await consent;
-    if (attempt !== loginAttempt) return;
+    if (request !== consentRequest) return;
     setLoginConsent({ principal: identity.getPrincipal().toText(), result });
   } catch {
     // The sign-in failed, so there is no account to subscribe. `signIn` reports the error.
@@ -487,11 +495,12 @@ const askConsentWithSignIn = async (
 
 const signIn = (client: AuthClient) => {
   const attempt = ++loginAttempt;
+  dropLoginConsent();
   const signedIn = client.signIn({ maxTimeToLive: SESSION_TTL_NS });
 
   // In the same click, so both requests share one window. The sign-in goes first.
   if (isFeatureFlagEnabled(FeatureFlag.DepositNotifications) && shouldAskConsentAtLogin()) {
-    void askConsentWithSignIn(client, signedIn, attempt);
+    void askConsentWithSignIn(client, signedIn);
   }
 
   void signedIn
@@ -567,6 +576,7 @@ export const logout = () => {
   const expiresAtMs = sessionExpiresAtMs;
   supersedeReads();
   clearTimeout(expiryTimeout);
+  dropLoginConsent();
   logoutRedirectPending = true;
   logoutInThisTab = true;
   setState({ status: 'logging-out', sessionEnd: 'logout' });
