@@ -15,12 +15,19 @@ The library reads canister environment variables. It has no init arguments.
 | `notification_derivation_origin` | not set                                             | `https://nns.ic0.app`         |
 
 - [icp.yaml](/icp.yaml) sets the local and e2e values on `icp deploy`.
-- On mainnet, the web app signs in with the derivation origin `https://nns.ic0.app`. II reads the
-  senders from that origin, so the NNS dapp must serve `/.well-known/ii-notification-senders` with
-  `{"senders":["mc7vh-sqaaa-aaaai-q33na-cai"]}`. It must also list `https://nns.icp.net` in its
-  `/.well-known/ii-alternative-origins`.
-- Locally, the frontend signs in as itself. So the local build (`testnet` feature) of this canister
-  serves `/.well-known/ii-notification-senders`. The mainnet build does not serve it.
+- II accepts notifications only from the canisters in `/.well-known/ii-notification-senders`. This
+  canister serves that file in every build, and the file names only this canister.
+- On mainnet, the web app signs in with the derivation origin `https://nns.ic0.app`. II reads each
+  `<name>.ic0.app` origin as `<name>.icp.net`, so it gets the file from `https://nns.icp.net`, which
+  is this canister. The NNS dapp does not need to serve the file.
+- For the same reason, II sees `https://nns.icp.net` and `https://nns.ic0.app` as one application.
+  The sends need no entry for `https://nns.icp.net` in `/.well-known/ii-alternative-origins`.
+
+The last two points come from the II source
+([`origin.rs`](https://github.com/dfinity/internet-identity/blob/release-2026-12-10/src/internet_identity/src/origin.rs)
+and
+[`alternative_origins.rs`](https://github.com/dfinity/internet-identity/blob/release-2026-12-10/src/internet_identity/src/alternative_origins.rs),
+`release-2026-12-10`). They are not tested live.
 
 ## Mainnet settings
 
