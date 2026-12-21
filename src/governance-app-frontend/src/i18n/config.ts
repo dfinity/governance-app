@@ -22,6 +22,7 @@ import stakeWizardModal from './en/modals/stakeWizard.json';
 import stakingRatioModal from './en/modals/stakingRatio.json';
 import welcomeModal from './en/modals/welcome.json';
 import neuron from './en/neuron.json';
+import notifications from './en/notifications.json';
 import proposal from './en/proposal.json';
 import reader from './en/reader.json';
 import reports from './en/reports.json';
@@ -59,6 +60,7 @@ export const resources = {
       login,
       reader,
       reports,
+      notifications,
     },
   },
 };

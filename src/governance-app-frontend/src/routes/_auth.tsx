@@ -7,6 +7,7 @@ import { useAnalyticsProperties } from '@features/analytics/useAnalyticsProperti
 import { useLoginAnalytics } from '@features/analytics/useLoginAnalytics';
 import { useSignedInProperty } from '@features/analytics/useSignedInProperty';
 import { PendingDeviceActionDialog } from '@features/ledger/components/PendingDeviceActionDialog';
+import { useLoginNotificationConsent } from '@features/notifications/hooks/useLoginNotificationConsent';
 import { useClaimPendingDeviceStakes } from '@features/stakes/hooks/useClaimPendingDeviceStakes';
 
 import { CommandPalette } from '@components/CommandPalette';
@@ -85,6 +86,7 @@ function SignedInLayout() {
   useAnalyticsProperties();
   // A Ledger device stake that an earlier session signed and did not claim.
   useClaimPendingDeviceStakes();
+  useLoginNotificationConsent();
 
   return (
     <>

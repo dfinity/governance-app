@@ -14,6 +14,7 @@ const {
   MemoryCredentialStorage,
   MemoryStateStorage,
   SupersededError,
+  NotificationsUnsupportedError,
   syncTime,
   getTimeDiffMsecs,
   reloadPage,
@@ -22,6 +23,7 @@ const {
   MemoryCredentialStorage: class MemoryCredentialStorage {},
   MemoryStateStorage: class MemoryStateStorage {},
   SupersededError: class SupersededError extends Error {},
+  NotificationsUnsupportedError: class NotificationsUnsupportedError extends Error {},
   syncTime: vi.fn(async () => undefined),
   getTimeDiffMsecs: vi.fn(() => 0),
   reloadPage: vi.fn(),
@@ -38,6 +40,7 @@ vi.mock('@icp-sdk/auth/client', () => ({
   MemoryCredentialStorage,
   MemoryStateStorage,
   SupersededError,
+  NotificationsUnsupportedError,
 }));
 
 // The browser denies `localStorage`, as Chrome does when the user blocks site data.
@@ -106,6 +109,9 @@ const mockAuthClient = (session?: { identity: Identity; expiresAtMs: number }) =
     }),
     // Pending until a test settles it, as while the popup is open.
     signIn: vi.fn<(options?: AuthClientSignInOptions) => Promise<Identity>>(
+      () => new Promise(() => undefined),
+    ),
+    requestNotificationConsent: vi.fn<() => Promise<{ granted: boolean }>>(
       () => new Promise(() => undefined),
     ),
     signOut: vi.fn(async () => {
@@ -178,6 +184,19 @@ const postFromIi = ({
   data: unknown;
   origin?: string;
 }) => window.dispatchEvent(new MessageEvent('message', { origin, source, data }));
+
+/** Turns the notifications flag on, in a `localStorage` that a test can read. */
+const enableDepositNotifications = (stored: Record<string, string> = {}) => {
+  const items = new Map(
+    Object.entries({ 'nns-feature-flags': '{"depositNotifications":true}', ...stored }),
+  );
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => items.set(key, value),
+  });
+};
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('internetIdentity', () => {
   beforeEach(() => {
@@ -540,6 +559,142 @@ describe('internetIdentity', () => {
       }),
     );
     await expect(auth.ensureInitialized()).resolves.toBe(identity);
+  });
+
+  describe('notification consent at login', () => {
+    const setUp = async () => {
+      const client = mockAuthClient();
+      const signIn = deferred<Identity>();
+      const consent = deferred<{ granted: boolean }>();
+      client.signIn.mockReturnValueOnce(signIn.promise);
+      client.requestNotificationConsent.mockReturnValueOnce(consent.promise);
+      const auth = await loadModule();
+      const { getLoginConsent } = await import('./notificationConsent');
+      await auth.ensureInitialized();
+
+      const identity = Ed25519KeyIdentity.generate();
+      const finishSignIn = () => {
+        client.change(identity, signedIn(identity, Date.now() + ONE_HOUR_MS));
+        signIn.resolve(identity);
+      };
+      const principal = identity.getPrincipal().toText();
+
+      return { client, auth, getLoginConsent, signIn, consent, finishSignIn, principal };
+    };
+
+    it('does not ask when the flag is off.', async () => {
+      const { client, auth } = await setUp();
+
+      auth.login();
+
+      expect(client.signIn).toHaveBeenCalledTimes(1);
+      expect(client.requestNotificationConsent).not.toHaveBeenCalled();
+    });
+
+    it('asks in the click of the sign-in, after it.', async () => {
+      enableDepositNotifications();
+      const { client, auth } = await setUp();
+
+      auth.login();
+
+      // With no wait in between, or the browser blocks the window.
+      expect(client.requestNotificationConsent).toHaveBeenCalledTimes(1);
+      expect(client.signIn.mock.invocationCallOrder[0]).toBeLessThan(
+        client.requestNotificationConsent.mock.invocationCallOrder[0],
+      );
+    });
+
+    it.each([
+      ['this browser has an answer', 'nns-notification-consent-asked'],
+      ['the user turned the deposits off', 'nns-deposit-notifications-off'],
+    ])('does not ask when %s.', async (_, key) => {
+      enableDepositNotifications({ [key]: 'true' });
+      const { client, auth } = await setUp();
+
+      auth.login();
+
+      expect(client.signIn).toHaveBeenCalledTimes(1);
+      expect(client.requestNotificationConsent).not.toHaveBeenCalled();
+    });
+
+    it('ends the login while the question is still open.', async () => {
+      enableDepositNotifications();
+      const { auth, getLoginConsent, consent, finishSignIn, principal } = await setUp();
+
+      auth.login();
+      finishSignIn();
+      await vi.waitFor(() => expect(auth.getAuthState().status).toBe('authenticated'));
+      expect(getLoginConsent()).toBeUndefined();
+
+      consent.resolve({ granted: true });
+      await vi.waitFor(() => expect(getLoginConsent()).toEqual({ principal, result: 'granted' }));
+    });
+
+    it.each([
+      ['declined', undefined],
+      ['unsupported', new NotificationsUnsupportedError()],
+      ['failed', new Error('Channel was closed before a response was received')],
+    ])('keeps the login when the consent is %s.', async (result, error) => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      enableDepositNotifications();
+      const { auth, getLoginConsent, consent, finishSignIn, principal } = await setUp();
+
+      auth.login();
+      if (error) consent.reject(error);
+      else consent.resolve({ granted: false });
+      await flush();
+      expect(auth.getAuthState().status).toBe('logging-in');
+
+      finishSignIn();
+      await vi.waitFor(() => expect(auth.getAuthState().status).toBe('authenticated'));
+      expect(getLoginConsent()).toEqual({ principal, result });
+    });
+
+    it('drops the consent when the sign-in fails.', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      enableDepositNotifications();
+      const { auth, getLoginConsent, signIn, consent } = await setUp();
+
+      auth.login();
+      consent.resolve({ granted: true });
+      signIn.reject(new Error('UserInterrupt'));
+
+      await vi.waitFor(() => expect(auth.getAuthState()).toEqual({ status: 'idle' }));
+      expect(getLoginConsent()).toBeUndefined();
+    });
+
+    it.each(['before', 'after'])('drops an answer that arrives %s the logout.', async (moment) => {
+      enableDepositNotifications();
+      const { auth, getLoginConsent, consent, finishSignIn } = await setUp();
+      auth.login();
+      finishSignIn();
+      await vi.waitFor(() => expect(auth.getAuthState().status).toBe('authenticated'));
+
+      if (moment === 'before') {
+        consent.resolve({ granted: false });
+        await vi.waitFor(() => expect(getLoginConsent()).toBeDefined());
+      }
+      auth.logout();
+      await vi.waitFor(() => expect(auth.getAuthState().status).toBe('idle'));
+      consent.resolve({ granted: false });
+      await flush();
+
+      expect(getLoginConsent()).toBeUndefined();
+    });
+
+    it('drops the consent of a login that a second click replaced.', async () => {
+      enableDepositNotifications();
+      const { auth, getLoginConsent, consent, finishSignIn } = await setUp();
+
+      auth.login();
+      mockAuthClient();
+      auth.login();
+      finishSignIn();
+      consent.resolve({ granted: true });
+      await flush();
+
+      expect(getLoginConsent()).toBeUndefined();
+    });
   });
 
   it('starts the login again on a second click, on a new auth client.', async () => {

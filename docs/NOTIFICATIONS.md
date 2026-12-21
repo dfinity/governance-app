@@ -75,6 +75,43 @@ notification is lost. If II refuses the sender or the frontend (`NotAuthorizedSe
 `NotListedFrontend`), the library keeps the notifications in its outbox until the configuration is
 correct. In both cases, `get_notification_metrics` reports the `misconfigured` reason.
 
+## Consent in the web app
+
+The web app hides this behind the `depositNotifications` feature flag, which is off.
+
+Two states must be on before a user gets a notification: the consent in II, and the subscription in
+this canister. II shares the consent with the NNS dapp, so the web app never revokes it. To turn the
+notifications off, the app only unsubscribes the user.
+
+- **Login:** the app asks for the consent in the same click as the sign-in, one time for each
+  browser. The sign-in does not wait for the answer. After `granted`, the app subscribes the user.
+- **Settings:** a switch asks for the consent, then subscribes. It shows on if the user is
+  subscribed and II does not report a missing consent.
+
+The app keeps these states in `localStorage`:
+
+- `nns-notification-consent-asked`: the user answered the consent question, at login or in Settings.
+  The consent is for the whole app, so this state is for all notification types.
+- `nns-deposit-notifications-off`: the user turned the deposit notifications off. A new notification
+  type gets its own key and its own switch.
+- `nns-deposit-notifications-choice`: the ID of the last click on the switch. If the consent answer
+  arrives after a newer click, also one in another tab, the app does not use it.
+
+A login asks for the consent only if neither of the first two states is set. This is important,
+because II answers `granted` with no screen if it already has the consent and can deliver to the
+browser. A second question could thus turn on what the user turned off. The switch always asks, also
+after "Not now".
+
+- The states are for the browser, because the account is unknown before the sign-in. A second account
+  in the same browser gets no question at login. It uses the switch.
+- The states do not go to other browsers. If a user turns the notifications off in one browser, the
+  first login in another browser asks for the consent. If II can already deliver there, for example
+  because of another app, it answers `granted` with no screen, and the app subscribes the user
+  again. To prevent this, the canister must keep the opt-out.
+- The switch shows the state of the account, not of the device. In an app on the iOS Home Screen,
+  the device gets no notification until the app registers it, which needs a service worker and a
+  second tap. The app does not do this yet, so keep the flag off until it does.
+
 ## Local network
 
 The local network version in [icp.yaml](/icp.yaml) (`v16.0.0-2026-09-25-03-28`) has II

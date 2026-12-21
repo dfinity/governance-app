@@ -42,6 +42,7 @@ const signedInHooks = vi.hoisted(() => ({
   useNewFeatureCheck: vi.fn(),
   useAnalyticsProperties: vi.fn(),
   useClaimPendingDeviceStakes: vi.fn(),
+  useLoginNotificationConsent: vi.fn(),
 }));
 
 vi.mock('@hooks/useLogoutShortcut', () => ({ useLogoutShortcut: signedInHooks.useLogoutShortcut }));
@@ -56,6 +57,9 @@ vi.mock('@features/analytics/useAnalyticsProperties', () => ({
 }));
 vi.mock('@features/stakes/hooks/useClaimPendingDeviceStakes', () => ({
   useClaimPendingDeviceStakes: signedInHooks.useClaimPendingDeviceStakes,
+}));
+vi.mock('@features/notifications/hooks/useLoginNotificationConsent', () => ({
+  useLoginNotificationConsent: signedInHooks.useLoginNotificationConsent,
 }));
 vi.mock('@hooks/useThemeShortcut', () => ({ useThemeShortcut: vi.fn() }));
 vi.mock('@hooks/useScrollResetOnNavigation', () => ({ useScrollResetOnNavigation: vi.fn() }));
