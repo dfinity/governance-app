@@ -372,7 +372,7 @@ async fn an_upgrade_continues_at_the_cursor() {
 }
 
 #[tokio::test]
-async fn a_second_scan_does_nothing_and_a_dropped_scan_releases_the_lock() {
+async fn later_scans_do_nothing_and_a_dropped_scan_releases_the_lock() {
     let alice = set_up_with_cursor().await;
     add_blocks([deposit_to(alice)]);
     with_ledger(|ledger| ledger.is_stuck = true);
@@ -384,6 +384,8 @@ async fn a_second_scan_does_nothing_and_a_dropped_scan_releases_the_lock() {
         assert!(poll.is_pending());
         with_ledger(|ledger| ledger.is_stuck = false);
 
+        // The second scan must not release the lock of the first one, so also try a third scan.
+        scan().await;
         scan().await;
 
         assert_eq!(with_ledger(|ledger| ledger.ledger_calls.len()), 1);

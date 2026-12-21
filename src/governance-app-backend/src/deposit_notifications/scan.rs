@@ -80,7 +80,11 @@ struct ScanGuard;
 impl ScanGuard {
     /// Returns `None` if another scan is in progress.
     fn acquire() -> Option<Self> {
-        (!IS_SCANNING.replace(true)).then_some(Self)
+        if IS_SCANNING.replace(true) {
+            // Do not create a guard here, because its drop releases the lock of the other scan.
+            return None;
+        }
+        Some(Self)
     }
 }
 
