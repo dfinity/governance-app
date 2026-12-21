@@ -35,9 +35,25 @@ environments:
   - name: local
     network: local
     canisters: [governance-app-backend]
+    settings:
+      governance-app-backend:
+        # Read by the identity-notifications library. The sender is the local II backend. No
+        # derivation origin, because the local frontend signs in as itself. On mainnet, Orbit
+        # sets these variables: see docs/NOTIFICATIONS.md.
+        environment_variables:
+          notification_sender: "rdmx6-jaaaa-aaaaa-aaadq-cai"
+          notification_origin: "http://mc7vh-sqaaa-aaaai-q33na-cai.localhost:8080"
   - name: e2e
     network: e2e
     canisters: [governance-app-backend]
+    settings:
+      governance-app-backend:
+        # Read by the identity-notifications library. The sender is the local II backend. No
+        # derivation origin, because the local frontend signs in as itself. On mainnet, Orbit
+        # sets these variables: see docs/NOTIFICATIONS.md.
+        environment_variables:
+          notification_sender: "rdmx6-jaaaa-aaaaa-aaadq-cai"
+          notification_origin: "http://mc7vh-sqaaa-aaaai-q33na-cai.localhost:8080"
   - name: ic
     network: ic
     canisters: [governance-app-backend]

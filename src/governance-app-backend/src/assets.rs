@@ -57,6 +57,10 @@ const II_DERIVATION_ORIGIN_FILE_NAME: &str = "ii-derivation-origin";
 /// The origin for which the web app derives the principal on mainnet.
 /// It must be equal to `II_DERIVATION_ORIGIN` in the frontend constants.
 const II_DERIVATION_ORIGIN: &str = "https://nns.ic0.app";
+/// Lists the canisters that Internet Identity accepts notifications from, for users who sign in
+/// at this origin. On mainnet, Internet Identity reads the list of `https://nns.ic0.app` from
+/// `https://nns.icp.net`, which is this canister. It does not decompress the response.
+const II_NOTIFICATION_SENDERS_FILE_NAME: &str = "ii-notification-senders";
 /// The NNS governance canister has the same ID on mainnet and on the local network.
 const NNS_GOVERNANCE_CANISTER_ID: &str = "rrkah-fqaaa-aaaaa-aaaaq-cai";
 
@@ -153,13 +157,10 @@ fn certify_all_assets_with_internal_router(
     assets_dir: &'static Dir<'static>,
 ) -> Result<Hash, AssetCertificationError> {
     let mut assets = collect_assets(assets_dir);
-    // The `ic-architecture` manifest opts the app into ICP MCP. Only the mainnet build, which has
-    // no `testnet` feature, serves it.
-    if !cfg!(feature = "testnet") {
-        assets.extend(service_discoverability_assets(
-            &ic_cdk::api::canister_self().to_text(),
-        ));
-    }
+    assets.extend(generated_well_known_assets(
+        &ic_cdk::api::canister_self().to_text(),
+        cfg!(feature = "testnet"),
+    ));
     let asset_configs = generate_default_asset_configs();
 
     ASSET_ROUTER.with_borrow_mut(|router| {
@@ -282,6 +283,20 @@ fn insert_proposal_page(
     Ok(())
 }
 
+/// Returns the well-known files that this canister generates.
+fn generated_well_known_assets(
+    own_canister_id: &str,
+    is_testnet: bool,
+) -> Vec<Asset<'static, 'static>> {
+    let mut assets = vec![notification_senders_asset(own_canister_id)];
+    // The `ic-architecture` manifest opts the app into ICP MCP. Only the mainnet build, which has
+    // no `testnet` feature, serves it.
+    if !is_testnet {
+        assets.extend(service_discoverability_assets(own_canister_id));
+    }
+    assets
+}
+
 /// Returns the `ic-architecture` manifest and the `ii-derivation-origin` file.
 fn service_discoverability_assets(own_canister_id: &str) -> Vec<Asset<'static, 'static>> {
     vec![
@@ -294,6 +309,14 @@ fn service_discoverability_assets(own_canister_id: &str) -> Vec<Asset<'static, '
             II_DERIVATION_ORIGIN.as_bytes(),
         ),
     ]
+}
+
+/// Returns the `ii-notification-senders` file, which names this canister as the only sender.
+fn notification_senders_asset(own_canister_id: &str) -> Asset<'static, 'static> {
+    Asset::new(
+        format!("{WELL_KNOWN_PATH}/{II_NOTIFICATION_SENDERS_FILE_NAME}"),
+        format!(r#"{{"senders":["{own_canister_id}"]}}"#).into_bytes(),
+    )
 }
 
 /// Returns the manifest that lists the canisters of the app.
@@ -419,6 +442,7 @@ fn well_known_asset_configs() -> Vec<AssetConfig> {
         well_known_file_config(II_ALTERNATIVE_ORIGINS_FILE_NAME, "application/json"),
         well_known_file_config(IC_ARCHITECTURE_FILE_NAME, "application/json"),
         well_known_file_config(II_DERIVATION_ORIGIN_FILE_NAME, "text/plain"),
+        well_known_file_config(II_NOTIFICATION_SENDERS_FILE_NAME, "application/json"),
         AssetConfig::Pattern {
             pattern: format!("{WELL_KNOWN_PATH}/*"),
             content_type: None,
@@ -546,6 +570,11 @@ mod tests {
     const OWN_CANISTER_ID: &str = "mc7vh-sqaaa-aaaai-q33na-cai";
 
     fn serve_well_known_asset(url: &str) -> HttpResponse<'static> {
+        serve_from_build(&HttpRequest::get(url).build(), false)
+    }
+
+    /// Serves from the well-known files of a build, with `index.html` as the fallback.
+    fn serve_from_build(request: &HttpRequest<'static>, is_testnet: bool) -> HttpResponse<'static> {
         // Same path format as `collect_files_recursive` gives from `include_dir`.
         let mut assets = vec![
             Asset::new(
@@ -553,15 +582,14 @@ mod tests {
                 b"nns.internetcomputer.org".as_slice(),
             ),
             Asset::new(".well-known/ii-alternative-origins", b"{}".as_slice()),
+            Asset::new(INDEX_HTML_PATH, INDEX_HTML_BODY),
         ];
-        assets.extend(service_discoverability_assets(OWN_CANISTER_ID));
+        assets.extend(generated_well_known_assets(OWN_CANISTER_ID, is_testnet));
+        let mut configs = vec![index_html_fallback_config()];
+        configs.extend(well_known_asset_configs());
         let mut router = AssetRouter::default();
-        router
-            .certify_assets(assets, well_known_asset_configs())
-            .unwrap();
-        router
-            .serve_asset(&[], &HttpRequest::get(url).build())
-            .unwrap()
+        router.certify_assets(assets, configs).unwrap();
+        router.serve_asset(&[], request).unwrap()
     }
 
     fn header<'a>(response: &'a HttpResponse, name: &str) -> Option<&'a str> {
@@ -591,6 +619,7 @@ mod tests {
             "/.well-known/ii-alternative-origins",
             "/.well-known/ic-architecture",
             "/.well-known/ii-derivation-origin",
+            "/.well-known/ii-notification-senders",
         ] {
             let response = serve_well_known_asset(url);
 
@@ -605,6 +634,42 @@ mod tests {
                 Some("*"),
                 "{url}"
             );
+        }
+    }
+
+    // Internet Identity parses the raw body as JSON, so the file must not be compressed.
+    #[test]
+    fn every_build_serves_ii_notification_senders_as_uncompressed_json() {
+        for is_testnet in [false, true] {
+            let request = HttpRequest::get("/.well-known/ii-notification-senders")
+                .with_headers(vec![(
+                    "accept-encoding".to_string(),
+                    "br, gzip".to_string(),
+                )])
+                .build();
+            let response = serve_from_build(&request, is_testnet);
+
+            assert_eq!(header(&response, "content-type"), Some("application/json"));
+            assert!(matches!(
+                header(&response, "content-encoding"),
+                None | Some("identity")
+            ));
+            assert_eq!(
+                response.body(),
+                format!(r#"{{"senders":["{OWN_CANISTER_ID}"]}}"#).as_bytes()
+            );
+        }
+    }
+
+    #[test]
+    fn the_testnet_build_does_not_serve_the_service_discoverability_files() {
+        for url in [
+            "/.well-known/ic-architecture",
+            "/.well-known/ii-derivation-origin",
+        ] {
+            let response = serve_from_build(&HttpRequest::get(url).build(), true);
+
+            assert_eq!(response.body(), INDEX_HTML_BODY, "{url}");
         }
     }
 
@@ -748,9 +813,9 @@ mod tests {
     /// One more page than the cache keeps.
     const NEWEST_PROPOSAL_ID: u64 = MAX_PROPOSAL_PAGES as u64 + 1;
 
-    /// Certifies `index.html` as the fallback for all paths, as `generate_default_asset_configs` does.
-    fn certify_index_html() {
-        let config = AssetConfig::File {
+    /// Makes `index.html` the fallback for all paths, as `generate_default_asset_configs` does.
+    fn index_html_fallback_config() -> AssetConfig {
+        AssetConfig::File {
             path: INDEX_HTML_PATH.to_string(),
             content_type: Some("text/html".to_string()),
             headers: vec![],
@@ -760,10 +825,16 @@ mod tests {
             }],
             aliased_by: vec![],
             encodings: vec![],
-        };
+        }
+    }
+
+    fn certify_index_html() {
         ASSET_ROUTER.with_borrow_mut(|router| {
             router
-                .certify_assets([Asset::new(INDEX_HTML_PATH, INDEX_HTML_BODY)], [config])
+                .certify_assets(
+                    [Asset::new(INDEX_HTML_PATH, INDEX_HTML_BODY)],
+                    [index_html_fallback_config()],
+                )
                 .unwrap();
         });
     }

@@ -1,14 +1,20 @@
 use ic_cdk::{init, post_upgrade, query, update};
 use ic_http_certification::{HttpRequest, HttpResponse, HttpUpdateRequest, HttpUpdateResponse};
+use identity_notifications as notifications;
 
 mod address_book;
 mod assets;
+mod deposit_notifications;
 mod exchange_rate;
 mod proposal_preview;
 mod stable_memory;
 mod user_data;
 
 use address_book::{AddressBook, GetAddressBookResponse, SetAddressBookResponse};
+use deposit_notifications::{
+    DepositNotificationsCounters, GetDepositNotificationsStatusResponse,
+    SubscribeDepositNotificationsResponse, UnsubscribeDepositNotificationsResponse,
+};
 use exchange_rate::cache::{CachedRate, FiatExchangeRate, IcpExchangeRateResponse};
 use exchange_rate::month_history::PastMonthRate;
 use exchange_rate::{ListDailyExchangeRatesRequest, ListDailyExchangeRatesResponse};
@@ -17,13 +23,29 @@ use exchange_rate::{ListDailyExchangeRatesRequest, ListDailyExchangeRatesRespons
 fn init() {
     assets::certify_assets_hook();
     exchange_rate::init_exchange_rate_timer();
+    init_notifications();
 }
 
 #[post_upgrade]
 fn post_upgrade() {
     assets::certify_assets_hook();
     exchange_rate::init_exchange_rate_timer();
+    init_notifications();
 }
+
+/// No timer survives an upgrade, so `post_upgrade` must call this too, or the queued
+/// notifications are never sent. The library reads its configuration from the canister
+/// environment variables `notification_sender`, `notification_origin` and
+/// `notification_derivation_origin`.
+fn init_notifications() {
+    stable_memory::with_memory_manager(|manager| {
+        notifications::init(manager, stable_memory::NOTIFICATION_MEMORIES, None)
+    });
+}
+
+// The methods that Internet Identity calls to read a notification and to report it received
+// or opened.
+notifications::endpoints!();
 
 #[query]
 fn http_request(req: HttpRequest<'static>) -> HttpResponse<'static> {
@@ -72,6 +94,49 @@ fn list_daily_exchange_rates(
     request: ListDailyExchangeRatesRequest,
 ) -> ListDailyExchangeRatesResponse {
     exchange_rate::list_daily_exchange_rates(request)
+}
+
+#[update]
+fn subscribe_deposit_notifications() -> SubscribeDepositNotificationsResponse {
+    let caller = ic_cdk::api::msg_caller();
+    let now_seconds = ic_cdk::api::time() / 1_000_000_000;
+    let response = deposit_notifications::subscribe(caller, now_seconds);
+    if matches!(response, SubscribeDepositNotificationsResponse::Ok(_)) {
+        // A user who was unreachable gets the next notification without the wait of a pause.
+        notifications::resume(caller);
+    }
+    response
+}
+
+#[update]
+fn unsubscribe_deposit_notifications() -> UnsubscribeDepositNotificationsResponse {
+    deposit_notifications::unsubscribe(ic_cdk::api::msg_caller())
+}
+
+#[query]
+fn get_deposit_notifications_status() -> GetDepositNotificationsStatusResponse {
+    deposit_notifications::status(ic_cdk::api::msg_caller())
+}
+
+#[query]
+fn get_deposit_notifications_counters() -> DepositNotificationsCounters {
+    deposit_notifications::counters()
+}
+
+fn caller_is_controller() -> Result<(), String> {
+    deposit_notifications::require_controller(ic_cdk::api::msg_caller(), ic_cdk::api::is_controller)
+}
+
+/// The delivery counts of the notifications, hour by hour.
+#[query(guard = "caller_is_controller")]
+fn get_notification_metrics() -> notifications::Metrics {
+    notifications::metrics()
+}
+
+/// The last errors of the notifications. They hold user principals and user data.
+#[query(guard = "caller_is_controller")]
+fn get_notification_recent_errors() -> Vec<notifications::ErrorSeen> {
+    notifications::recent_errors()
 }
 
 /// A markdown guide to the API, for the facts that the Candid types do not give.
