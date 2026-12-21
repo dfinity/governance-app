@@ -42,6 +42,16 @@ const withTabLock = async (
 ): Promise<DepositNotificationsStatus> =>
   navigator.locks ? await navigator.locks.request('nns-deposit-notifications', change) : change();
 
+/**
+ * In doubt, the opt-out wins. Any newer click stops a change to on. A change to off also needs the
+ * stored state of a newer change to on, because the user can refuse the consent after the click.
+ */
+const isSuperseded = (enabled: boolean, isLastChoice: Variables['isLastChoice']): boolean => {
+  const turnedOff = getStorageItem(DEPOSIT_NOTIFICATIONS_OFF_KEY);
+  if (!isLastChoice) return enabled && turnedOff === 'true';
+  return !isLastChoice() && (enabled || turnedOff === 'false');
+};
+
 const setDepositNotifications = async ({
   enabled,
   principal,
@@ -51,10 +61,8 @@ const setDepositNotifications = async ({
   const identity = await ensureInitialized();
   if (identity?.getPrincipal().toText() !== principal) throw new SessionGoneError();
 
-  // The change can wait for the lock, for another change, or for the network. The stored state alone
-  // is not enough: it stays old when the browser refuses a write.
-  const isOppositeStored = getStorageItem(DEPOSIT_NOTIFICATIONS_OFF_KEY) === `${enabled}`;
-  if (isOppositeStored && !isLastChoice?.()) throw new SupersededChoiceError();
+  // The change can wait for the lock, for another change, or for the network.
+  if (isSuperseded(enabled, isLastChoice)) throw new SupersededChoiceError();
 
   const actor = await getGovernanceAppActor({ certified: true });
 

@@ -403,6 +403,32 @@ describe('NotificationsSection', () => {
       expect(errorNotification).not.toHaveBeenCalled();
     });
 
+    it('does not subscribe when its own write replaced the opt-out of the other tab', async () => {
+      renderSection();
+      fireEvent.click(await findSwitch());
+      await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+
+      chooseInOtherTab(true);
+      setDepositNotificationsTurnedOff(false);
+      endOtherTab();
+      await expectSwitch('off');
+      expect(actor.subscribe_deposit_notifications).not.toHaveBeenCalled();
+    });
+
+    it('still unsubscribes when the user refused the consent in the other tab', async () => {
+      actor.subscribed = true;
+      renderSection();
+      await expectSwitch('on');
+      fireEvent.click(screen.getByRole('switch'));
+      await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+
+      // A click that changes nothing.
+      storage.set('nns-deposit-notifications-choice', 'other-tab');
+      endOtherTab();
+      await expectSwitch('off');
+      expect(actor.unsubscribe_deposit_notifications).toHaveBeenCalledTimes(1);
+    });
+
     it('does not unsubscribe when the other tab turned it on', async () => {
       actor.subscribed = true;
       renderSection();
