@@ -92,6 +92,12 @@ const renderSection = (client = createClient()) => {
   return { ...view, client };
 };
 
+/** What the switch of another tab writes. */
+const chooseInOtherTab = (off: boolean) => {
+  setDepositNotificationsTurnedOff(off);
+  storage.set('nns-deposit-notifications-choice', 'other-tab');
+};
+
 const findSwitch = () => screen.findByRole('switch', { name: 'Toggle ICP deposit notifications' });
 const expectSwitch = (state: 'on' | 'off', timeout = 1_000) =>
   waitFor(
@@ -345,9 +351,7 @@ describe('NotificationsSection', () => {
     renderSection();
     fireEvent.click(await findSwitch());
 
-    // What the switch of the other tab writes.
-    setDepositNotificationsTurnedOff(true);
-    storage.set('nns-deposit-notifications-choice', 'other-tab');
+    chooseInOtherTab(true);
 
     await act(async () => answer('granted'));
     await expectSwitch('off');
@@ -392,7 +396,7 @@ describe('NotificationsSection', () => {
       fireEvent.click(await findSwitch());
       await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
 
-      setDepositNotificationsTurnedOff(true);
+      chooseInOtherTab(true);
       endOtherTab();
       await expectSwitch('off');
       expect(actor.subscribe_deposit_notifications).not.toHaveBeenCalled();
@@ -406,11 +410,24 @@ describe('NotificationsSection', () => {
       fireEvent.click(screen.getByRole('switch'));
       await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
 
-      setDepositNotificationsTurnedOff(false);
+      chooseInOtherTab(false);
       endOtherTab();
       await expectSwitch('on');
       expect(actor.unsubscribe_deposit_notifications).not.toHaveBeenCalled();
       expect(errorNotification).not.toHaveBeenCalled();
+    });
+
+    it('still subscribes when the browser keeps an old opt-out', async () => {
+      setDepositNotificationsTurnedOff(true);
+      renderSection();
+      fireEvent.click(await findSwitch());
+      await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+      // As when the storage is full, so the write of the click is lost.
+      setDepositNotificationsTurnedOff(true);
+
+      endOtherTab();
+      await expectSwitch('on');
+      expect(actor.subscribe_deposit_notifications).toHaveBeenCalledTimes(1);
     });
 
     it('still unsubscribes when the browser refuses to store the choice', async () => {

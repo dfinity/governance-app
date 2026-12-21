@@ -69,7 +69,7 @@ export const DepositNotificationsRow = () => {
 
     if (result === 'granted') {
       setDepositNotificationsTurnedOff(false);
-      mutate({ enabled: true, principal: account, source: 'settings' });
+      mutate({ enabled: true, principal: account, source: 'settings', isLastChoice });
     } else if (result === 'declined') {
       infoNotification({ description: t(($) => $.notifications.consent.declined) });
     } else {
@@ -85,10 +85,10 @@ export const DepositNotificationsRow = () => {
       return;
     }
 
-    startDepositChoice();
+    const isLastChoice = startDepositChoice();
     // Before the call, so that no later login turns the notifications on, also if the call fails.
     setDepositNotificationsTurnedOff(true);
-    mutate({ enabled: false, principal, source: 'settings' });
+    mutate({ enabled: false, principal, source: 'settings', isLastChoice });
   };
 
   const renderControl = () => {

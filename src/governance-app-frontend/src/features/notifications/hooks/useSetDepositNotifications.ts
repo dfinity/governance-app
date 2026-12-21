@@ -29,6 +29,8 @@ type Variables = {
   /** The account that made the choice. */
   principal: string;
   source: 'login' | 'settings';
+  /** Whether the click on the switch is still the last one. A login has no click. */
+  isLastChoice?: () => boolean;
 };
 
 /** The user made the opposite choice, in this tab or another one, while the change waited. */
@@ -43,15 +45,16 @@ const withTabLock = async (
 const setDepositNotifications = async ({
   enabled,
   principal,
+  isLastChoice,
 }: Variables): Promise<DepositNotificationsStatus> => {
   // Internet Identity can answer long after the click, when another account can be signed in.
   const identity = await ensureInitialized();
   if (identity?.getPrincipal().toText() !== principal) throw new SessionGoneError();
 
-  // The change can wait for the lock, for another change, or for the network. An empty state is no
-  // choice: the browser refused the write, or the user never used the switch.
-  const turnedOff = getStorageItem(DEPOSIT_NOTIFICATIONS_OFF_KEY);
-  if (turnedOff === `${enabled}`) throw new SupersededChoiceError();
+  // The change can wait for the lock, for another change, or for the network. The stored state alone
+  // is not enough: it stays old when the browser refuses a write.
+  const isOppositeStored = getStorageItem(DEPOSIT_NOTIFICATIONS_OFF_KEY) === `${enabled}`;
+  if (isOppositeStored && !isLastChoice?.()) throw new SupersededChoiceError();
 
   const actor = await getGovernanceAppActor({ certified: true });
 
