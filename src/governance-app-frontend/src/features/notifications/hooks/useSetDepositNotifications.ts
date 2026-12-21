@@ -94,12 +94,22 @@ export const useSetDepositNotifications = () => {
       );
       void queryClient.invalidateQueries({ queryKey }).catch(failedRefresh);
 
-      if (!enabled || source !== 'settings') return;
+      if (!enabled) return;
+
+      const consentQuery = notificationConsentQuery(principal);
+      // A read from before the consent must not hide it.
+      await queryClient.cancelQueries({ queryKey: consentQuery.queryKey });
+      if (source === 'login') {
+        void queryClient
+          .invalidateQueries({ queryKey: consentQuery.queryKey })
+          .catch(failedRefresh);
+        return;
+      }
 
       // The user can pick another identity in Internet Identity, which gives the consent to that
       // one. The switch then shows off, so tell why.
       const consent = await queryClient
-        .fetchQuery({ ...notificationConsentQuery(principal), staleTime: 0 })
+        .fetchQuery({ ...consentQuery, staleTime: 0 })
         .catch(() => undefined);
       if (consent === 'missing') {
         infoNotification({ description: t(($) => $.notifications.consent.declined) });

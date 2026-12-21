@@ -1,8 +1,8 @@
 import '@/i18n/config';
 
 import { SessionGoneError } from '@icp-sdk/auth/client';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AnalyticsEvent } from '@features/analytics/events';
@@ -14,10 +14,12 @@ import {
   areDepositNotificationsTurnedOff,
   markNotificationConsentAsked,
   setDepositNotificationsTurnedOff,
+  setLoginConsent,
   shouldAskConsentAtLogin,
   wasNotificationConsentAsked,
 } from '@common/auth/notificationConsent';
 
+import { useLoginNotificationConsent } from '../hooks/useLoginNotificationConsent';
 import { NotificationsSection } from './NotificationsSection';
 
 const { actor, auth, storage, logout } = vi.hoisted(() => ({
@@ -63,10 +65,25 @@ const statusOf = (subscribed: boolean) => ({
   Ok: { subscribed_at_seconds: subscribed ? [1_700_000_000n] : [] },
 });
 
+const LoginConsent = () => {
+  useLoginNotificationConsent();
+  return null;
+};
+
+const returnToTab = () =>
+  act(() => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+
 const renderSection = () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // As in the app, where no query loads again on focus by default.
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+  });
   return render(
     <QueryClientProvider client={client}>
+      <LoginConsent />
       <NotificationsSection />
     </QueryClientProvider>,
   );
@@ -248,6 +265,62 @@ describe('NotificationsSection', () => {
 
     await waitFor(() => expect(errorNotification).toHaveBeenCalledTimes(1));
     expect(actor.subscribe_deposit_notifications).not.toHaveBeenCalled();
+  });
+
+  it('drops a late consent answer after a newer choice', async () => {
+    let answer: (result: ConsentResult) => void = () => undefined;
+    auth.requestNotificationConsent.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const { unmount } = renderSection();
+    fireEvent.click(await findSwitch());
+    unmount();
+
+    // Another browser subscribed the user meanwhile.
+    actor.subscribed = true;
+    renderSection();
+    await expectSwitch('on');
+    fireEvent.click(screen.getByRole('switch'));
+    await expectSwitch('off');
+
+    await act(async () => answer('granted'));
+    await expectSwitch('off');
+    expect(actor.subscribe_deposit_notifications).not.toHaveBeenCalled();
+    expect(areDepositNotificationsTurnedOff()).toBe(true);
+  });
+
+  it('reads the consent again when the user returns to the tab', async () => {
+    actor.subscribed = true;
+    renderSection();
+    await expectSwitch('on');
+
+    auth.isNotificationConsentGranted.mockResolvedValue(false);
+    returnToTab();
+    await expectSwitch('off');
+  });
+
+  it('stays hidden without support when the user returns to the tab', async () => {
+    auth.requestNotificationConsent.mockResolvedValue('unsupported');
+    renderSection();
+    fireEvent.click(await findSwitch());
+    await waitFor(() => expect(screen.queryByText('Notifications')).toBeNull());
+
+    const reads = auth.isNotificationConsentGranted.mock.calls.length;
+    returnToTab();
+    expect(auth.isNotificationConsentGranted).toHaveBeenCalledTimes(reads);
+  });
+
+  it('turns on when the login consent arrives after the section loads', async () => {
+    auth.isNotificationConsentGranted.mockResolvedValue(false);
+    renderSection();
+    await expectSwitch('off');
+
+    auth.isNotificationConsentGranted.mockResolvedValue(true);
+    act(() => setLoginConsent({ principal: 'alice', result: 'granted' }));
+    await expectSwitch('on');
+    expect(infoNotification).not.toHaveBeenCalled();
   });
 
   it('loads the state again after an error', async () => {

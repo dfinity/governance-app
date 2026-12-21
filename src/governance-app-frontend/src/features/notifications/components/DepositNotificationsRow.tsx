@@ -26,6 +26,11 @@ import { useDepositNotifications } from '../hooks/useDepositNotifications';
 import { notificationConsentQuery, useNotificationConsent } from '../hooks/useNotificationConsent';
 import { useSetDepositNotifications } from '../hooks/useSetDepositNotifications';
 
+// Outside the component, because a consent request goes on after the user leaves Settings.
+let lastChoice = 0;
+const startChoice = () => ++lastChoice;
+const isLastChoice = (choice: number) => choice === lastChoice;
+
 export const DepositNotificationsRow = () => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -46,6 +51,7 @@ export const DepositNotificationsRow = () => {
   const turnOn = async (account: string) => {
     // Opens Internet Identity, so it must stay the first call of the click.
     const request = requestNotificationConsent();
+    const choice = startChoice();
     setIsAsking(true);
     const result = await request;
     setIsAsking(false);
@@ -59,6 +65,8 @@ export const DepositNotificationsRow = () => {
     }
 
     markNotificationConsentAsked();
+    // The user used the switch again while this answer was open.
+    if (!isLastChoice(choice)) return;
 
     if (result === 'granted') {
       mutate({ enabled: true, principal: account, source: 'settings' });
@@ -77,6 +85,7 @@ export const DepositNotificationsRow = () => {
       return;
     }
 
+    startChoice();
     // Before the call, so that no later login turns the notifications on, also if the call fails.
     setDepositNotificationsTurnedOff(true);
     mutate({ enabled: false, principal, source: 'settings' });
