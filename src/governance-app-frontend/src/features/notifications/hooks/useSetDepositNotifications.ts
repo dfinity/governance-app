@@ -8,15 +8,14 @@ import { AnalyticsEvent } from '@features/analytics/events';
 import { getErrorReason } from '@features/analytics/properties';
 import { analytics } from '@features/analytics/service';
 
+import { DEPOSIT_NOTIFICATIONS_OFF_KEY } from '@constants/extra';
 import type { CertifiedData } from '@typings/queries';
 import { CanisterResponseError, getResponseVariant } from '@utils/errors/response';
 import { errorNotification, infoNotification } from '@utils/notification';
 import { failedRefresh } from '@utils/query';
+import { getStorageItem } from '@utils/storage';
 import { ensureInitialized } from '@common/auth/internetIdentity';
-import {
-  areDepositNotificationsTurnedOff,
-  markNotificationConsentAsked,
-} from '@common/auth/notificationConsent';
+import { markNotificationConsentAsked } from '@common/auth/notificationConsent';
 import { getGovernanceAppActor } from '@common/canisters';
 import { depositNotificationsQuery } from '@common/queries/notifications';
 
@@ -32,7 +31,7 @@ type Variables = {
   source: 'login' | 'settings';
 };
 
-/** The user turned the notifications off, in this tab or another one, while the change waited. */
+/** The user made the opposite choice, in this tab or another one, while the change waited. */
 class SupersededChoiceError extends Error {}
 
 /** Runs one change at a time in all tabs, in the order of the requests. */
@@ -49,7 +48,10 @@ const setDepositNotifications = async ({
   const identity = await ensureInitialized();
   if (identity?.getPrincipal().toText() !== principal) throw new SessionGoneError();
 
-  if (enabled && areDepositNotificationsTurnedOff()) throw new SupersededChoiceError();
+  // The change can wait for the lock, for another change, or for the network. An empty state is no
+  // choice: the browser refused the write, or the user never used the switch.
+  const turnedOff = getStorageItem(DEPOSIT_NOTIFICATIONS_OFF_KEY);
+  if (turnedOff === `${enabled}`) throw new SupersededChoiceError();
 
   const actor = await getGovernanceAppActor({ certified: true });
 

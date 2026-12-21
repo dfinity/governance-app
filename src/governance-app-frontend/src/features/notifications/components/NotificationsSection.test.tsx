@@ -3,7 +3,7 @@ import '@/i18n/config';
 import { SessionGoneError } from '@icp-sdk/auth/client';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AnalyticsEvent } from '@features/analytics/events';
 import { analytics } from '@features/analytics/service';
@@ -372,16 +372,22 @@ describe('NotificationsSection', () => {
     expect(areDepositNotificationsTurnedOff()).toBe(true);
   });
 
-  it('does not subscribe after another tab that turns it off at the same time', async () => {
-    // As the browser does: a change waits for the one of the other tab.
-    let endOtherTab: () => void = () => undefined;
-    const otherTab = new Promise<void>((resolve) => {
-      endOtherTab = resolve;
-    });
-    const request = vi.fn((_: string, change: () => Promise<unknown>) => otherTab.then(change));
-    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { locks: { request } }));
+  describe('with a change of another tab that runs first', () => {
+    let endOtherTab: () => void;
+    let request: ReturnType<typeof vi.fn>;
 
-    try {
+    beforeEach(() => {
+      const otherTab = new Promise<void>((resolve) => {
+        endOtherTab = resolve;
+      });
+      // As the browser does: a change waits for the one of the other tab.
+      request = vi.fn((_: string, change: () => Promise<unknown>) => otherTab.then(change));
+      vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { locks: { request } }));
+    });
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('does not subscribe when the other tab turned it off', async () => {
       renderSection();
       fireEvent.click(await findSwitch());
       await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
@@ -390,11 +396,34 @@ describe('NotificationsSection', () => {
       endOtherTab();
       await expectSwitch('off');
       expect(actor.subscribe_deposit_notifications).not.toHaveBeenCalled();
-      expect(actor.subscribed).toBe(false);
       expect(errorNotification).not.toHaveBeenCalled();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    });
+
+    it('does not unsubscribe when the other tab turned it on', async () => {
+      actor.subscribed = true;
+      renderSection();
+      await expectSwitch('on');
+      fireEvent.click(screen.getByRole('switch'));
+      await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+
+      setDepositNotificationsTurnedOff(false);
+      endOtherTab();
+      await expectSwitch('on');
+      expect(actor.unsubscribe_deposit_notifications).not.toHaveBeenCalled();
+      expect(errorNotification).not.toHaveBeenCalled();
+    });
+
+    it('still unsubscribes when the browser refuses to store the choice', async () => {
+      actor.subscribed = true;
+      renderSection();
+      await expectSwitch('on');
+      fireEvent.click(screen.getByRole('switch'));
+      storage.clear();
+
+      endOtherTab();
+      await expectSwitch('off');
+      expect(actor.unsubscribe_deposit_notifications).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('reads the consent again when the user returns to the tab', async () => {
