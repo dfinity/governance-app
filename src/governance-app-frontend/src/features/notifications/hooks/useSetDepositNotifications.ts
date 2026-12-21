@@ -13,10 +13,7 @@ import { CanisterResponseError, getResponseVariant } from '@utils/errors/respons
 import { errorNotification, infoNotification } from '@utils/notification';
 import { failedRefresh } from '@utils/query';
 import { ensureInitialized } from '@common/auth/internetIdentity';
-import {
-  markNotificationConsentAsked,
-  setDepositNotificationsTurnedOff,
-} from '@common/auth/notificationConsent';
+import { markNotificationConsentAsked } from '@common/auth/notificationConsent';
 import { getGovernanceAppActor } from '@common/canisters';
 import { depositNotificationsQuery } from '@common/queries/notifications';
 
@@ -56,6 +53,9 @@ const setDepositNotifications = async ({
 /**
  * Turns the deposit notifications on or off in the backend. It never revokes the consent in
  * Internet Identity, because the NNS dapp shares that consent. An error after a login is silent.
+ *
+ * It does not write the "turned off" state: a late success would replace a newer choice of another
+ * tab. The switch writes it on the click.
  */
 export const useSetDepositNotifications = () => {
   const { t } = useTranslation();
@@ -78,7 +78,6 @@ export const useSetDepositNotifications = () => {
     onSuccess: async (response, { enabled, principal, source }) => {
       // The user gave the consent before, so the next login has nothing to ask.
       if (enabled) markNotificationConsentAsked();
-      setDepositNotificationsTurnedOff(!enabled);
       analytics.event(AnalyticsEvent.NotificationToggle, {
         type: ANALYTICS_TYPE,
         enabled: `${enabled}`,

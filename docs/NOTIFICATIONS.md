@@ -88,16 +88,19 @@ notifications off, the app only unsubscribes the user.
 - **Settings:** a switch asks for the consent, then subscribes. It shows on if the user is
   subscribed and II does not report a missing consent.
 
-The app keeps two states in `localStorage`:
+The app keeps these states in `localStorage`:
 
 - `nns-notification-consent-asked`: the user answered the consent question, at login or in Settings.
   The consent is for the whole app, so this state is for all notification types.
 - `nns-deposit-notifications-off`: the user turned the deposit notifications off. A new notification
   type gets its own key and its own switch.
+- `nns-deposit-notifications-choice`: the ID of the last click on the switch. If the consent answer
+  arrives after a newer click, also one in another tab, the app does not use it.
 
-A login asks for the consent only if neither state is set. This is important, because II answers
-`granted` with no screen if it already has the consent and can deliver to the browser. A second
-question could thus turn on what the user turned off. The switch always asks, also after "Not now".
+A login asks for the consent only if neither of the first two states is set. This is important,
+because II answers `granted` with no screen if it already has the consent and can deliver to the
+browser. A second question could thus turn on what the user turned off. The switch always asks, also
+after "Not now".
 
 - The states are for the browser, because the account is unknown before the sign-in. A second account
   in the same browser gets no question at login. It uses the switch.

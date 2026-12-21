@@ -335,6 +335,43 @@ describe('NotificationsSection', () => {
     expect(areDepositNotificationsTurnedOff()).toBe(true);
   });
 
+  it('drops a late consent answer after the user turned it off in another tab', async () => {
+    let answer: (result: ConsentResult) => void = () => undefined;
+    auth.requestNotificationConsent.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderSection();
+    fireEvent.click(await findSwitch());
+
+    // What the switch of the other tab writes.
+    setDepositNotificationsTurnedOff(true);
+    storage.set('nns-deposit-notifications-choice', 'other-tab');
+
+    await act(async () => answer('granted'));
+    await expectSwitch('off');
+    expect(actor.subscribe_deposit_notifications).not.toHaveBeenCalled();
+    expect(areDepositNotificationsTurnedOff()).toBe(true);
+  });
+
+  it('keeps an opt-out from another tab when the subscribe ends later', async () => {
+    let endSubscribe: () => void = () => undefined;
+    actor.subscribe_deposit_notifications.mockReturnValue(
+      new Promise((resolve) => {
+        endSubscribe = () => resolve(statusOf(true));
+      }),
+    );
+    renderSection();
+    fireEvent.click(await findSwitch());
+    await waitFor(() => expect(actor.subscribe_deposit_notifications).toHaveBeenCalledTimes(1));
+
+    setDepositNotificationsTurnedOff(true);
+    endSubscribe();
+    await expectSwitch('off');
+    expect(areDepositNotificationsTurnedOff()).toBe(true);
+  });
+
   it('reads the consent again when the user returns to the tab', async () => {
     actor.subscribed = true;
     renderSection();

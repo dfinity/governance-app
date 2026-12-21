@@ -91,6 +91,8 @@ export const PENDING_DEVICE_TOP_UP_STORAGE_KEY = 'nns-ledger-pending-top-up';
 export const NOTIFICATION_CONSENT_ASKED_KEY = 'nns-notification-consent-asked';
 /** Set while the user has the deposit notifications turned off. Each type has its own key. */
 export const DEPOSIT_NOTIFICATIONS_OFF_KEY = 'nns-deposit-notifications-off';
+/** The ID of the last click on the deposits switch, in any tab. */
+export const DEPOSIT_NOTIFICATIONS_CHOICE_KEY = 'nns-deposit-notifications-choice';
 
 // External Links
 export const DASHBOARD_URL = `https://dashboard.internetcomputer.org/neuron`;
