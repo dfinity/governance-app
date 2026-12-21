@@ -372,6 +372,31 @@ describe('NotificationsSection', () => {
     expect(areDepositNotificationsTurnedOff()).toBe(true);
   });
 
+  it('does not subscribe after another tab that turns it off at the same time', async () => {
+    // As the browser does: a change waits for the one of the other tab.
+    let endOtherTab: () => void = () => undefined;
+    const otherTab = new Promise<void>((resolve) => {
+      endOtherTab = resolve;
+    });
+    const request = vi.fn((_: string, change: () => Promise<unknown>) => otherTab.then(change));
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { locks: { request } }));
+
+    try {
+      renderSection();
+      fireEvent.click(await findSwitch());
+      await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+
+      setDepositNotificationsTurnedOff(true);
+      endOtherTab();
+      await expectSwitch('off');
+      expect(actor.subscribe_deposit_notifications).not.toHaveBeenCalled();
+      expect(actor.subscribed).toBe(false);
+      expect(errorNotification).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('reads the consent again when the user returns to the tab', async () => {
     actor.subscribed = true;
     renderSection();

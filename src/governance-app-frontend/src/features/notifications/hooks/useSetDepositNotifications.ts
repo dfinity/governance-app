@@ -13,7 +13,10 @@ import { CanisterResponseError, getResponseVariant } from '@utils/errors/respons
 import { errorNotification, infoNotification } from '@utils/notification';
 import { failedRefresh } from '@utils/query';
 import { ensureInitialized } from '@common/auth/internetIdentity';
-import { markNotificationConsentAsked } from '@common/auth/notificationConsent';
+import {
+  areDepositNotificationsTurnedOff,
+  markNotificationConsentAsked,
+} from '@common/auth/notificationConsent';
 import { getGovernanceAppActor } from '@common/canisters';
 import { depositNotificationsQuery } from '@common/queries/notifications';
 
@@ -29,6 +32,15 @@ type Variables = {
   source: 'login' | 'settings';
 };
 
+/** The user turned the notifications off, in this tab or another one, while the change waited. */
+class SupersededChoiceError extends Error {}
+
+/** Runs one change at a time in all tabs, in the order of the requests. */
+const withTabLock = async (
+  change: () => Promise<DepositNotificationsStatus>,
+): Promise<DepositNotificationsStatus> =>
+  navigator.locks ? await navigator.locks.request('nns-deposit-notifications', change) : change();
+
 const setDepositNotifications = async ({
   enabled,
   principal,
@@ -36,6 +48,8 @@ const setDepositNotifications = async ({
   // Internet Identity can answer long after the click, when another account can be signed in.
   const identity = await ensureInitialized();
   if (identity?.getPrincipal().toText() !== principal) throw new SessionGoneError();
+
+  if (enabled && areDepositNotificationsTurnedOff()) throw new SupersededChoiceError();
 
   const actor = await getGovernanceAppActor({ certified: true });
 
@@ -72,8 +86,8 @@ export const useSetDepositNotifications = () => {
   };
 
   return useMutation({
-    mutationFn: setDepositNotifications,
-    // One at a time, so the last choice wins.
+    mutationFn: (variables: Variables) => withTabLock(() => setDepositNotifications(variables)),
+    // One at a time, so the last choice wins. The lock does the same for the other tabs.
     scope: { id: 'deposit-notifications' },
     onSuccess: async (response, { enabled, principal, source }) => {
       // The user gave the consent before, so the next login has nothing to ask.
@@ -115,6 +129,9 @@ export const useSetDepositNotifications = () => {
       }
     },
     onError: (error, { enabled, source }) => {
+      // The newer choice reports its own result.
+      if (error instanceof SupersededChoiceError) return;
+
       analytics.event(AnalyticsEvent.NotificationToggleError, {
         type: ANALYTICS_TYPE,
         enabled: `${enabled}`,
