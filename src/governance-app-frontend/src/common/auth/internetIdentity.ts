@@ -14,12 +14,21 @@ import {
   IS_LOCAL,
   NETWORK,
 } from '@constants/extra';
+import { FeatureFlag } from '@constants/featureFlags';
+import { isFeatureFlagEnabled } from '@utils/featureFlags';
 import { errorNotification } from '@utils/notification';
 import { reloadPage } from '@utils/page';
 import { canUseLocalStorage } from '@utils/storage';
 import { getAnonymousAgent } from '@common/canisters/agents';
 
 import i18n from '@/i18n/config';
+
+import {
+  type ConsentResult,
+  requestConsent,
+  setLoginConsent,
+  wasNotificationConsentAsked,
+} from './notificationConsent';
 
 /**
  * The Internet Identity session, kept outside React so route guards and loaders can read it
@@ -455,11 +464,37 @@ export const subscribeAuthState = (listener: () => void): (() => void) => {
 // Only the latest login sets the state, so a login that a second click replaced has no effect.
 let loginAttempt = 0;
 
+/**
+ * Asks for the notification consent in the Internet Identity window of the sign-in. The sign-in
+ * never waits for the answer, which can arrive long after it, and never fails with it.
+ */
+const askConsentWithSignIn = async (
+  client: AuthClient,
+  signedIn: Promise<Identity>,
+  attempt: number,
+) => {
+  const consent = requestConsent(client);
+
+  try {
+    const identity = await signedIn;
+    const result = await consent;
+    if (attempt !== loginAttempt) return;
+    setLoginConsent({ principal: identity.getPrincipal().toText(), result });
+  } catch {
+    // The sign-in failed, so there is no account to subscribe. `signIn` reports the error.
+  }
+};
+
 const signIn = (client: AuthClient) => {
   const attempt = ++loginAttempt;
+  const signedIn = client.signIn({ maxTimeToLive: SESSION_TTL_NS });
 
-  void client
-    .signIn({ maxTimeToLive: SESSION_TTL_NS })
+  // In the same click, so both requests share one window. The sign-in goes first.
+  if (isFeatureFlagEnabled(FeatureFlag.DepositNotifications) && !wasNotificationConsentAsked()) {
+    void askConsentWithSignIn(client, signedIn, attempt);
+  }
+
+  void signedIn
     .catch((err: unknown) => {
       // `login` started the sign-in again on a new client, which ends this one.
       if (err instanceof SupersededError) return;
@@ -536,4 +571,22 @@ export const logout = () => {
   logoutInThisTab = true;
   setState({ status: 'logging-out', sessionEnd: 'logout' });
   void endSession(client, expiresAtMs);
+};
+
+/**
+ * Asks the user for the notification consent. Call it first in a click handler, with nothing
+ * awaited before it, or the browser blocks the Internet Identity window.
+ */
+export const requestNotificationConsent = (): Promise<ConsentResult> =>
+  authClient ? requestConsent(authClient) : Promise.resolve('failed');
+
+/**
+ * Whether Internet Identity holds the notification consent. An uncertified answer: use it only to
+ * show the state. Rejects with `SessionGoneError` when Internet Identity has no session.
+ */
+export const isNotificationConsentGranted = async (): Promise<boolean> => {
+  if (!authClient) throw new Error('Internet Identity: the auth client is not ready.');
+
+  const { granted } = await authClient.getNotificationConsentStatus();
+  return granted;
 };

@@ -4,10 +4,12 @@
  */
 export enum FeatureFlag {
   LandingProposals = 'landingProposals',
+  DepositNotifications = 'depositNotifications',
 }
 
 export const FEATURE_FLAG_DEFAULTS: Record<FeatureFlag, boolean> = {
   [FeatureFlag.LandingProposals]: false,
+  [FeatureFlag.DepositNotifications]: false,
 };
 
 /**

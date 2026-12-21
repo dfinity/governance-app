@@ -87,6 +87,8 @@ export const FIAT_CURRENCY_STORAGE_KEY = 'nns-fiat-currency';
 export const FORECAST_PERIOD_STORAGE_KEY = 'nns-forecast-period';
 export const PENDING_DEVICE_STAKE_STORAGE_KEY = 'nns-ledger-pending-stake';
 export const PENDING_DEVICE_TOP_UP_STORAGE_KEY = 'nns-ledger-pending-top-up';
+/** Set once this browser got an answer to the notification question. See `docs/NOTIFICATIONS.md`. */
+export const NOTIFICATION_CONSENT_ASKED_KEY = 'nns-notification-consent-asked';
 
 // External Links
 export const DASHBOARD_URL = `https://dashboard.internetcomputer.org/neuron`;

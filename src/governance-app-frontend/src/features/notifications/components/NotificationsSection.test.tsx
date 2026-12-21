@@ -1,0 +1,228 @@
+import '@/i18n/config';
+
+import { SessionGoneError } from '@icp-sdk/auth/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { AnalyticsEvent } from '@features/analytics/events';
+import { analytics } from '@features/analytics/service';
+
+import { errorNotification, infoNotification } from '@utils/notification';
+import type { ConsentResult } from '@common/auth/notificationConsent';
+import { wasNotificationConsentAsked } from '@common/auth/notificationConsent';
+
+import { NotificationsSection } from './NotificationsSection';
+
+const { actor, auth, storage, logout } = vi.hoisted(() => ({
+  actor: {
+    subscribed: false,
+    subscribe_deposit_notifications: vi.fn(),
+    unsubscribe_deposit_notifications: vi.fn(),
+    get_deposit_notifications_status: vi.fn(),
+  },
+  auth: {
+    principal: 'alice',
+    requestNotificationConsent: vi.fn<() => Promise<ConsentResult>>(),
+    isNotificationConsentGranted: vi.fn<() => Promise<boolean>>(),
+  },
+  storage: new Map<string, string>(),
+  logout: vi.fn(),
+}));
+
+const identityOf = (principal: string) => ({ getPrincipal: () => ({ toText: () => principal }) });
+
+vi.mock('@utils/storage', () => ({
+  getStorageItem: (key: string) => storage.get(key) ?? null,
+  setStorageItem: (key: string, value: string) => storage.set(key, value),
+}));
+vi.mock('@utils/notification', () => ({
+  errorNotification: vi.fn(),
+  infoNotification: vi.fn(),
+  warningNotification: vi.fn(),
+}));
+vi.mock('@features/analytics/service', () => ({ analytics: { event: vi.fn() } }));
+vi.mock('@common/canisters', () => ({ getGovernanceAppActor: async () => actor }));
+vi.mock('@common/auth/internetIdentity', () => ({
+  ensureInitialized: async () => identityOf(auth.principal),
+  requestNotificationConsent: auth.requestNotificationConsent,
+  isNotificationConsentGranted: auth.isNotificationConsentGranted,
+}));
+vi.mock('@hooks/useInternetIdentity', () => ({
+  useInternetIdentity: () => ({ identity: identityOf('alice') }),
+}));
+vi.mock('@hooks/useLogout', () => ({ useLogout: () => logout }));
+
+const statusOf = (subscribed: boolean) => ({
+  Ok: { subscribed_at_seconds: subscribed ? [1_700_000_000n] : [] },
+});
+
+const renderSection = () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <NotificationsSection />
+    </QueryClientProvider>,
+  );
+};
+
+const findSwitch = () => screen.findByRole('switch', { name: 'Toggle ICP deposit notifications' });
+const expectSwitch = (state: 'on' | 'off') =>
+  waitFor(() => {
+    const element = screen.getByRole('switch') as HTMLButtonElement;
+    expect(element.getAttribute('aria-checked')).toBe(state === 'on' ? 'true' : 'false');
+    expect(element.disabled).toBe(false);
+  });
+
+describe('NotificationsSection', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    storage.clear();
+    auth.principal = 'alice';
+    actor.subscribed = false;
+    actor.get_deposit_notifications_status.mockImplementation(async () =>
+      statusOf(actor.subscribed),
+    );
+    actor.subscribe_deposit_notifications.mockImplementation(async () => {
+      actor.subscribed = true;
+      return statusOf(true);
+    });
+    actor.unsubscribe_deposit_notifications.mockImplementation(async () => {
+      actor.subscribed = false;
+      return { Ok: null };
+    });
+    auth.requestNotificationConsent.mockResolvedValue('granted');
+    auth.isNotificationConsentGranted.mockResolvedValue(true);
+  });
+
+  it('asks for the consent in the click, then subscribes', async () => {
+    renderSection();
+    fireEvent.click(await findSwitch());
+
+    // With no wait in between, or the browser blocks the window.
+    expect(auth.requestNotificationConsent).toHaveBeenCalledTimes(1);
+    expect(actor.subscribe_deposit_notifications).not.toHaveBeenCalled();
+
+    await expectSwitch('on');
+    expect(actor.subscribe_deposit_notifications).toHaveBeenCalledTimes(1);
+    expect(wasNotificationConsentAsked()).toBe(true);
+    expect(analytics.event).toHaveBeenCalledWith(AnalyticsEvent.NotificationConsent, {
+      result: 'granted',
+      source: 'settings',
+    });
+    expect(analytics.event).toHaveBeenCalledWith(AnalyticsEvent.DepositNotificationsToggle, {
+      enabled: 'true',
+      source: 'settings',
+    });
+  });
+
+  it('only unsubscribes when the user turns it off, and stops the question at login', async () => {
+    actor.subscribed = true;
+    renderSection();
+    await expectSwitch('on');
+    fireEvent.click(screen.getByRole('switch'));
+
+    await expectSwitch('off');
+    expect(actor.unsubscribe_deposit_notifications).toHaveBeenCalledTimes(1);
+    expect(auth.requestNotificationConsent).not.toHaveBeenCalled();
+    expect(wasNotificationConsentAsked()).toBe(true);
+  });
+
+  it('shows off when the user is subscribed and the consent is missing', async () => {
+    actor.subscribed = true;
+    auth.isNotificationConsentGranted.mockResolvedValue(false);
+    renderSection();
+
+    await expectSwitch('off');
+  });
+
+  it('shows the backend state when the consent status fails', async () => {
+    actor.subscribed = true;
+    auth.isNotificationConsentGranted.mockRejectedValue(new Error('no such method'));
+    renderSection();
+
+    await waitFor(() => expect(screen.getByRole('switch').ariaChecked).toBe('true'), {
+      timeout: 4_000,
+    });
+  });
+
+  it.each([
+    ['declined', infoNotification],
+    ['failed', errorNotification],
+  ] as const)('stays off when the consent is %s', async (result, notification) => {
+    auth.requestNotificationConsent.mockResolvedValue(result);
+    renderSection();
+    fireEvent.click(await findSwitch());
+
+    await waitFor(() => expect(notification).toHaveBeenCalledTimes(1));
+    await expectSwitch('off');
+    expect(actor.subscribe_deposit_notifications).not.toHaveBeenCalled();
+  });
+
+  it('tells the user when the consent went to another identity', async () => {
+    auth.isNotificationConsentGranted.mockResolvedValue(false);
+    renderSection();
+    fireEvent.click(await findSwitch());
+
+    await waitFor(() => expect(infoNotification).toHaveBeenCalledTimes(1));
+    await expectSwitch('off');
+  });
+
+  it('hides when Internet Identity does not support notifications', async () => {
+    auth.requestNotificationConsent.mockResolvedValue('unsupported');
+    renderSection();
+    fireEvent.click(await findSwitch());
+
+    await waitFor(() => expect(screen.queryByText('Notifications')).toBeNull());
+    expect(infoNotification).toHaveBeenCalledTimes(1);
+    expect(actor.subscribe_deposit_notifications).not.toHaveBeenCalled();
+  });
+
+  it('offers a new sign-in when Internet Identity has no session', async () => {
+    auth.isNotificationConsentGranted.mockRejectedValue(new SessionGoneError());
+    renderSection();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in again' }));
+    expect(logout).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+
+  it('reports a full subscriber list', async () => {
+    actor.subscribe_deposit_notifications.mockResolvedValue({ TooManySubscribers: { limit: 1n } });
+    renderSection();
+    fireEvent.click(await findSwitch());
+
+    await waitFor(() =>
+      expect(errorNotification).toHaveBeenCalledWith({
+        description: expect.stringContaining('no free places'),
+      }),
+    );
+    expect(analytics.event).toHaveBeenCalledWith(AnalyticsEvent.DepositNotificationsToggleError, {
+      enabled: 'true',
+      source: 'settings',
+      reason: 'too_many_subscribers',
+    });
+    await expectSwitch('off');
+  });
+
+  it('does not subscribe an account that replaced the one of the click', async () => {
+    renderSection();
+    const element = await findSwitch();
+    auth.principal = 'bob';
+    fireEvent.click(element);
+
+    await waitFor(() => expect(errorNotification).toHaveBeenCalledTimes(1));
+    expect(actor.subscribe_deposit_notifications).not.toHaveBeenCalled();
+  });
+
+  it('loads the state again after an error', async () => {
+    actor.get_deposit_notifications_status.mockRejectedValue(new Error('offline'));
+    renderSection();
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+
+    actor.get_deposit_notifications_status.mockImplementation(async () => statusOf(true));
+    fireEvent.click(retry);
+    await expectSwitch('on');
+  });
+});

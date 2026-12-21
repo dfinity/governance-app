@@ -75,6 +75,31 @@ notification is lost. If II refuses the sender or the frontend (`NotAuthorizedSe
 `NotListedFrontend`), the library keeps the notifications in its outbox until the configuration is
 correct. In both cases, `get_notification_metrics` reports the `misconfigured` reason.
 
+## Consent in the web app
+
+The web app hides this behind the `depositNotifications` feature flag, which is off.
+
+Two states must be on before a user gets a notification: the consent in II, and the subscription in
+this canister. II shares the consent with the NNS dapp, so the web app never revokes it. To turn the
+notifications off, the app only unsubscribes the user.
+
+- **Login:** the app asks for the consent in the same click as the sign-in, one time for each
+  browser. The sign-in does not wait for the answer. After `granted`, the app subscribes the user.
+- **Settings:** a switch asks for the consent, then subscribes. It shows on if the user is
+  subscribed and II does not report a missing consent.
+
+After an answer at login, or a click on the switch, the app writes `nns-notification-consent-asked`
+in `localStorage`. No later login in that browser asks again. This is important, because II answers
+`granted` with no screen if it already has the consent and can deliver to the browser. A second
+question could thus turn on what the user turned off.
+
+- The state is for the browser, because the account is unknown before the sign-in. A second account
+  in the same browser gets no question at login. It uses the switch.
+- The state does not go to other browsers. If a user turns the notifications off in one browser, the
+  first login in another browser asks for the consent. If II can already deliver there, for example
+  because of another app, it answers `granted` with no screen, and the app subscribes the user
+  again. To prevent this, the canister must keep the opt-out.
+
 ## Local network
 
 The local network version in [icp.yaml](/icp.yaml) (`v16.0.0-2026-09-25-03-28`) has II

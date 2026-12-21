@@ -1,0 +1,21 @@
+{
+  "title": "Notifications",
+  "deposits": {
+    "title": "ICP deposits",
+    "description": "Get a notification when your main account receives 0.1 ICP or more.",
+    "aria": {
+      "toggle": "Toggle ICP deposit notifications"
+    },
+    "loadError": "The setting could not be loaded.",
+    "sessionGone": "Your Internet Identity session ended. Sign in again to change this setting.",
+    "signIn": "Sign in again",
+    "enableError": "The notifications could not be turned on. Try again.",
+    "disableError": "The notifications could not be turned off. Try again.",
+    "tooManySubscribers": "The notifications have no free places at the moment. Try again later."
+  },
+  "consent": {
+    "declined": "Internet Identity did not allow notifications for this account. Use the same identity, and allow notifications in your browser.",
+    "failed": "Internet Identity did not confirm the notifications. Try again.",
+    "unsupported": "Internet Identity does not support notifications here."
+  }
+}

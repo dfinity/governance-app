@@ -43,6 +43,11 @@ const GOVERNANCE_APP_BACKEND = {
   EXCHANGE_RATE_HISTORY: 'governanceAppBackendExchangeRateHistory',
   EXCHANGE_RATE_MONTH_HISTORY: 'governanceAppBackendExchangeRateMonthHistory',
   FIAT_EXCHANGE_RATES: 'governanceAppBackendFiatExchangeRates',
+  DEPOSIT_NOTIFICATIONS: 'governanceAppBackendDepositNotifications',
+};
+
+const INTERNET_IDENTITY = {
+  NOTIFICATION_CONSENT: 'internetIdentityNotificationConsent',
 };
 
 const SPAM_FILTER = {
@@ -65,6 +70,7 @@ export const QUERY_KEYS = {
   ICP_INDEX,
   EXTERNAL_SERVICES,
   GOVERNANCE_APP_BACKEND,
+  INTERNET_IDENTITY,
   SPAM_FILTER,
   DASHBOARD_COLLECTOR,
   REPORTS,

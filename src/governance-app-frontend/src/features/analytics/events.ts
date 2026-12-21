@@ -105,6 +105,11 @@ export enum AnalyticsEvent {
   NewFeatureModalOpen = 'new_feature_modal_open',
   NewFeatureModalClose = 'new_feature_modal_close',
 
+  // Notifications
+  NotificationConsent = 'notification_consent',
+  DepositNotificationsToggle = 'deposit_notifications_toggle',
+  DepositNotificationsToggleError = 'deposit_notifications_toggle_error',
+
   // Preferences
   ForecastPeriodChange = 'forecast_period_change',
 
