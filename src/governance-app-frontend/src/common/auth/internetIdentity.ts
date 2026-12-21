@@ -27,7 +27,7 @@ import {
   type ConsentResult,
   requestConsent,
   setLoginConsent,
-  wasNotificationConsentAsked,
+  shouldAskConsentAtLogin,
 } from './notificationConsent';
 
 /**
@@ -490,7 +490,7 @@ const signIn = (client: AuthClient) => {
   const signedIn = client.signIn({ maxTimeToLive: SESSION_TTL_NS });
 
   // In the same click, so both requests share one window. The sign-in goes first.
-  if (isFeatureFlagEnabled(FeatureFlag.DepositNotifications) && !wasNotificationConsentAsked()) {
+  if (isFeatureFlagEnabled(FeatureFlag.DepositNotifications) && shouldAskConsentAtLogin()) {
     void askConsentWithSignIn(client, signedIn, attempt);
   }
 

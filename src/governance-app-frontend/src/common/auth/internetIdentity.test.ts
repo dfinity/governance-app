@@ -604,8 +604,11 @@ describe('internetIdentity', () => {
       );
     });
 
-    it('does not ask when this browser has an answer.', async () => {
-      enableDepositNotifications({ 'nns-notification-consent-asked': 'true' });
+    it.each([
+      ['this browser has an answer', 'nns-notification-consent-asked'],
+      ['the user turned the deposits off', 'nns-deposit-notifications-off'],
+    ])('does not ask when %s.', async (_, key) => {
+      enableDepositNotifications({ [key]: 'true' });
       const { client, auth } = await setUp();
 
       auth.login();

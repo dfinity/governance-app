@@ -8,6 +8,7 @@ import { analytics } from '@features/analytics/service';
 import {
   type ConsentResult,
   markNotificationConsentAsked,
+  setDepositNotificationsTurnedOff,
   setLoginConsent,
   takeLoginConsent,
   wasNotificationConsentAsked,
@@ -97,7 +98,16 @@ describe('useLoginNotificationConsent', () => {
     expect(mutate).not.toHaveBeenCalled();
   });
 
-  it('keeps a newer choice from Settings', () => {
+  it('keeps the deposits off when the user turned them off while the question was open', () => {
+    renderHook(() => useLoginNotificationConsent());
+    setDepositNotificationsTurnedOff(true);
+    answer('granted');
+
+    expect(mutate).not.toHaveBeenCalled();
+    expect(wasNotificationConsentAsked()).toBe(true);
+  });
+
+  it('keeps a newer answer from Settings', () => {
     renderHook(() => useLoginNotificationConsent());
     markNotificationConsentAsked();
     answer('granted');

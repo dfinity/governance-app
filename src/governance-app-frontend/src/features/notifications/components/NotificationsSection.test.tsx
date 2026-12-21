@@ -10,7 +10,13 @@ import { analytics } from '@features/analytics/service';
 
 import { errorNotification, infoNotification } from '@utils/notification';
 import type { ConsentResult } from '@common/auth/notificationConsent';
-import { wasNotificationConsentAsked } from '@common/auth/notificationConsent';
+import {
+  areDepositNotificationsTurnedOff,
+  markNotificationConsentAsked,
+  setDepositNotificationsTurnedOff,
+  shouldAskConsentAtLogin,
+  wasNotificationConsentAsked,
+} from '@common/auth/notificationConsent';
 
 import { NotificationsSection } from './NotificationsSection';
 
@@ -111,7 +117,8 @@ describe('NotificationsSection', () => {
       result: 'granted',
       source: 'settings',
     });
-    expect(analytics.event).toHaveBeenCalledWith(AnalyticsEvent.DepositNotificationsToggle, {
+    expect(analytics.event).toHaveBeenCalledWith(AnalyticsEvent.NotificationToggle, {
+      type: 'icp_deposits',
       enabled: 'true',
       source: 'settings',
     });
@@ -126,7 +133,33 @@ describe('NotificationsSection', () => {
     await expectSwitch('off');
     expect(actor.unsubscribe_deposit_notifications).toHaveBeenCalledTimes(1);
     expect(auth.requestNotificationConsent).not.toHaveBeenCalled();
-    expect(wasNotificationConsentAsked()).toBe(true);
+    expect(areDepositNotificationsTurnedOff()).toBe(true);
+    // The choice is for the deposits. The consent question has no answer yet.
+    expect(wasNotificationConsentAsked()).toBe(false);
+    expect(shouldAskConsentAtLogin()).toBe(false);
+  });
+
+  it('keeps the login question off when the unsubscribe fails', async () => {
+    actor.subscribed = true;
+    actor.unsubscribe_deposit_notifications.mockRejectedValue(new Error('offline'));
+    renderSection();
+    await expectSwitch('on');
+    fireEvent.click(screen.getByRole('switch'));
+
+    await waitFor(() => expect(errorNotification).toHaveBeenCalledTimes(1));
+    await expectSwitch('on');
+    expect(shouldAskConsentAtLogin()).toBe(false);
+  });
+
+  it('asks again and turns on after a refusal at login', async () => {
+    markNotificationConsentAsked();
+    setDepositNotificationsTurnedOff(true);
+    renderSection();
+    fireEvent.click(await findSwitch());
+
+    expect(auth.requestNotificationConsent).toHaveBeenCalledTimes(1);
+    await expectSwitch('on');
+    expect(areDepositNotificationsTurnedOff()).toBe(false);
   });
 
   it('shows off when the user is subscribed and the consent is missing', async () => {
@@ -198,7 +231,8 @@ describe('NotificationsSection', () => {
         description: expect.stringContaining('no free places'),
       }),
     );
-    expect(analytics.event).toHaveBeenCalledWith(AnalyticsEvent.DepositNotificationsToggleError, {
+    expect(analytics.event).toHaveBeenCalledWith(AnalyticsEvent.NotificationToggleError, {
+      type: 'icp_deposits',
       enabled: 'true',
       source: 'settings',
       reason: 'too_many_subscribers',

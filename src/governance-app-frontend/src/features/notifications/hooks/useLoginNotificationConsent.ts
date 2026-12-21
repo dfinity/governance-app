@@ -6,6 +6,7 @@ import { analytics } from '@features/analytics/service';
 
 import { useInternetIdentity } from '@hooks/useInternetIdentity';
 import {
+  areDepositNotificationsTurnedOff,
   getLoginConsent,
   markNotificationConsentAsked,
   subscribeLoginConsent,
@@ -31,10 +32,10 @@ export const useLoginNotificationConsent = () => {
     const { result } = taken;
     analytics.event(AnalyticsEvent.NotificationConsent, { result, source: 'login' });
 
-    // The user made a choice in Settings while the question was open. That choice is newer.
+    // The user answered in Settings while the question was open. That answer is newer.
     if (wasNotificationConsentAsked()) return;
 
-    if (result === 'granted') {
+    if (result === 'granted' && !areDepositNotificationsTurnedOff()) {
       // Marks the question as answered on success only, so the next login repairs a failure.
       mutate({ enabled: true, principal, source: 'login' });
     } else if (result !== 'unsupported') {

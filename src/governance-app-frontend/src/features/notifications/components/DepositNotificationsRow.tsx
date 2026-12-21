@@ -15,7 +15,10 @@ import { useInternetIdentity } from '@hooks/useInternetIdentity';
 import { useLogout } from '@hooks/useLogout';
 import { errorNotification, infoNotification } from '@utils/notification';
 import { requestNotificationConsent } from '@common/auth/internetIdentity';
-import { markNotificationConsentAsked } from '@common/auth/notificationConsent';
+import {
+  markNotificationConsentAsked,
+  setDepositNotificationsTurnedOff,
+} from '@common/auth/notificationConsent';
 import { refetchCertifiedQuery } from '@common/queries/certified';
 import { depositNotificationsQuery } from '@common/queries/notifications';
 
@@ -75,7 +78,7 @@ export const DepositNotificationsRow = () => {
     }
 
     // Before the call, so that no later login turns the notifications on, also if the call fails.
-    markNotificationConsentAsked();
+    setDepositNotificationsTurnedOff(true);
     mutate({ enabled: false, principal, source: 'settings' });
   };
 

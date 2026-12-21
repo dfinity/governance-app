@@ -13,11 +13,17 @@ import { CanisterResponseError, getResponseVariant } from '@utils/errors/respons
 import { errorNotification, infoNotification } from '@utils/notification';
 import { failedRefresh } from '@utils/query';
 import { ensureInitialized } from '@common/auth/internetIdentity';
-import { markNotificationConsentAsked } from '@common/auth/notificationConsent';
+import {
+  markNotificationConsentAsked,
+  setDepositNotificationsTurnedOff,
+} from '@common/auth/notificationConsent';
 import { getGovernanceAppActor } from '@common/canisters';
 import { depositNotificationsQuery } from '@common/queries/notifications';
 
 import { notificationConsentQuery } from './useNotificationConsent';
+
+/** The `type` property of the notification events. */
+const ANALYTICS_TYPE = 'icp_deposits';
 
 type Variables = {
   enabled: boolean;
@@ -70,8 +76,14 @@ export const useSetDepositNotifications = () => {
     // One at a time, so the last choice wins.
     scope: { id: 'deposit-notifications' },
     onSuccess: async (response, { enabled, principal, source }) => {
-      markNotificationConsentAsked();
-      analytics.event(AnalyticsEvent.DepositNotificationsToggle, { enabled: `${enabled}`, source });
+      // The user gave the consent before, so the next login has nothing to ask.
+      if (enabled) markNotificationConsentAsked();
+      setDepositNotificationsTurnedOff(!enabled);
+      analytics.event(AnalyticsEvent.NotificationToggle, {
+        type: ANALYTICS_TYPE,
+        enabled: `${enabled}`,
+        source,
+      });
 
       const { queryKey } = depositNotificationsQuery(principal);
       // A read that started before the change must not overwrite it.
@@ -94,7 +106,8 @@ export const useSetDepositNotifications = () => {
       }
     },
     onError: (error, { enabled, source }) => {
-      analytics.event(AnalyticsEvent.DepositNotificationsToggleError, {
+      analytics.event(AnalyticsEvent.NotificationToggleError, {
+        type: ANALYTICS_TYPE,
         enabled: `${enabled}`,
         source,
         reason: error instanceof SessionGoneError ? 'session_gone' : getErrorReason(error),

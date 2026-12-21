@@ -88,14 +88,20 @@ notifications off, the app only unsubscribes the user.
 - **Settings:** a switch asks for the consent, then subscribes. It shows on if the user is
   subscribed and II does not report a missing consent.
 
-After an answer at login, or a click on the switch, the app writes `nns-notification-consent-asked`
-in `localStorage`. No later login in that browser asks again. This is important, because II answers
-`granted` with no screen if it already has the consent and can deliver to the browser. A second
-question could thus turn on what the user turned off.
+The app keeps two states in `localStorage`:
 
-- The state is for the browser, because the account is unknown before the sign-in. A second account
+- `nns-notification-consent-asked`: the user answered the consent question, at login or in Settings.
+  The consent is for the whole app, so this state is for all notification types.
+- `nns-deposit-notifications-off`: the user turned the deposit notifications off. A new notification
+  type gets its own key and its own switch.
+
+A login asks for the consent only if neither state is set. This is important, because II answers
+`granted` with no screen if it already has the consent and can deliver to the browser. A second
+question could thus turn on what the user turned off. The switch always asks, also after "Not now".
+
+- The states are for the browser, because the account is unknown before the sign-in. A second account
   in the same browser gets no question at login. It uses the switch.
-- The state does not go to other browsers. If a user turns the notifications off in one browser, the
+- The states do not go to other browsers. If a user turns the notifications off in one browser, the
   first login in another browser asks for the consent. If II can already deliver there, for example
   because of another app, it answers `granted` with no screen, and the app subscribes the user
   again. To prevent this, the canister must keep the opt-out.

@@ -1,7 +1,7 @@
 import type { AuthClient } from '@icp-sdk/auth/client';
 import { NotificationsUnsupportedError } from '@icp-sdk/auth/client';
 
-import { NOTIFICATION_CONSENT_ASKED_KEY } from '@constants/extra';
+import { DEPOSIT_NOTIFICATIONS_OFF_KEY, NOTIFICATION_CONSENT_ASKED_KEY } from '@constants/extra';
 import { getStorageItem, setStorageItem } from '@utils/storage';
 
 /**
@@ -26,18 +26,32 @@ export const requestConsent = async (client: AuthClient): Promise<ConsentResult>
 };
 
 /**
- * Whether the user of this browser already answered the question, at a login or in Settings.
+ * Whether the user of this browser already answered the consent question, at a login or in
+ * Settings. The consent is for the whole app, so this state is for all notification types.
  *
  * The state is for the browser, not for the account: the account is unknown before the sign-in.
- * Internet Identity answers `granted` with no screen when it holds the consent, so a login that
- * asks again can turn on what the user turned off. Thus nothing clears the state. Another account
- * in the same browser uses the switch in Settings.
+ * Nothing clears it. Another account in the same browser uses the switches in Settings.
  */
 export const wasNotificationConsentAsked = (): boolean =>
   getStorageItem(NOTIFICATION_CONSENT_ASKED_KEY) === 'true';
 
 export const markNotificationConsentAsked = (): void =>
   setStorageItem(NOTIFICATION_CONSENT_ASKED_KEY, 'true');
+
+/** Whether the user of this browser turned the deposit notifications off. For this type only. */
+export const areDepositNotificationsTurnedOff = (): boolean =>
+  getStorageItem(DEPOSIT_NOTIFICATIONS_OFF_KEY) === 'true';
+
+export const setDepositNotificationsTurnedOff = (off: boolean): void =>
+  setStorageItem(DEPOSIT_NOTIFICATIONS_OFF_KEY, `${off}`);
+
+/**
+ * Whether a login asks for the consent: one time, and only with a notification type to turn on.
+ * Internet Identity answers `granted` with no screen when it holds the consent, so a second
+ * question could turn on what the user turned off.
+ */
+export const shouldAskConsentAtLogin = (): boolean =>
+  !wasNotificationConsentAsked() && !areDepositNotificationsTurnedOff();
 
 /** The consent answer of a login, and the account that signed in. */
 export type LoginConsent = { principal: string; result: ConsentResult };

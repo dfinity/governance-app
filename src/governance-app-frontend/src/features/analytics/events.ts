@@ -107,8 +107,8 @@ export enum AnalyticsEvent {
 
   // Notifications
   NotificationConsent = 'notification_consent',
-  DepositNotificationsToggle = 'deposit_notifications_toggle',
-  DepositNotificationsToggleError = 'deposit_notifications_toggle_error',
+  NotificationToggle = 'notification_toggle',
+  NotificationToggleError = 'notification_toggle_error',
 
   // Preferences
   ForecastPeriodChange = 'forecast_period_change',
