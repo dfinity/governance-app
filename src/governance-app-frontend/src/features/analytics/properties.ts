@@ -18,6 +18,7 @@ import { AgentError } from '@icp-sdk/core/agent';
 
 import { isDeviceActionCancelled } from '@hooks/useDeviceAction';
 import { CanisterResponseError } from '@utils/errors/response';
+import { TransferOutcomeError } from '@utils/errors/transferOutcome';
 import { isLedgerDeviceError } from '@common/ledger/errors';
 
 const toSnakeCase = (value: string) => value.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
@@ -27,6 +28,7 @@ const toSnakeCase = (value: string) => value.replace(/([a-z0-9])([A-Z])/g, '$1_$
  * It never returns the error message, because a message can hold account IDs or amounts.
  */
 export const getErrorReason = (error: unknown): string => {
+  if (error instanceof TransferOutcomeError) return getErrorReason(error.cause);
   if (error instanceof CanisterResponseError) return toSnakeCase(error.variant);
   if (isLedgerDeviceError(error)) return `ledger_${toSnakeCase(error.code)}`;
   if (isDeviceActionCancelled(error)) return 'cancelled';

@@ -6,6 +6,7 @@
     "GovernanceError": "An error occurred in the governance canister.",
     "UnsupportedValueError": "The value is not supported."
   },
+  "transferUnconfirmed": "We could not confirm this payment. It may have gone through. If you try again with the same details in the next 24 hours, you do not pay twice.",
   "ledgerErrors": {
     "InsufficientFundsError": "Insufficient balance for this transfer.",
     "BadFeeError": "The transaction fee is incorrect.",

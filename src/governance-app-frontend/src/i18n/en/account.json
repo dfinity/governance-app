@@ -2,6 +2,8 @@
   "available": "Available",
   "accountIdentifier": "account id",
   "transferSuccess": "You have successfully sent {{amount}} ICP to {{destination}}.",
+  "transferAlreadySent": "Your earlier transfer of {{amount}} ICP to {{destination}} went through. No second transfer was made.",
+  "earlierTransferUnknown": "An earlier attempt of this payment may have gone through. Check your transactions before you send it again.",
   "transferProcessing": "Sending {{amount}} ICP to {{destination}} ...",
   "destinationAccount": "Destination account",
   "transferTitle": "Send ICP",
