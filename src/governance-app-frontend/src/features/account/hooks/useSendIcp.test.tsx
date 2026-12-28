@@ -1,6 +1,11 @@
 import '@/i18n/config';
 
-import { AccountIdentifier, TxDuplicateError } from '@icp-sdk/canisters/ledger/icp';
+import {
+  AccountIdentifier,
+  InsufficientFundsError,
+  TxDuplicateError,
+  TxTooOldError,
+} from '@icp-sdk/canisters/ledger/icp';
 import { IcrcTransferError } from '@icp-sdk/canisters/ledger/icrc';
 import { Principal } from '@icp-sdk/core/principal';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -13,6 +18,7 @@ import {
   DeviceActionCancelledError,
   usePendingDeviceAction,
 } from '@hooks/useDeviceAction';
+import { createStorage } from '@fixtures/storage';
 import { clearDeviceApprovals } from '@common/ledger/approvedDeviceCall';
 import { LedgerDeviceError, LedgerErrorCode } from '@common/ledger/errors';
 
@@ -30,6 +36,7 @@ const mocks = vi.hoisted(() => ({
   runOnDevice: vi.fn(),
   runApprovedDeviceCall: vi.fn(),
   analyticsEvent: vi.fn(),
+  ii: 'session-principal',
 }));
 
 vi.mock('@common/canisters', () => ({ getIcpLedgerCanister: mocks.getIcpLedgerCanister }));
@@ -50,6 +57,9 @@ vi.mock('@common/ledger/approvedDeviceCall', async (importOriginal) => ({
 }));
 vi.mock('@hooks/icpLedger/useIcpLedger', () => ({
   useIcpLedger: () => ({ canister: mocks.iiLedger, ready: true, authenticated: true }),
+}));
+vi.mock('@hooks/useInternetIdentity', () => ({
+  useInternetIdentity: () => ({ identity: { getPrincipal: () => ({ toText: () => mocks.ii }) } }),
 }));
 vi.mock('@features/analytics/service', () => ({ analytics: { event: mocks.analyticsEvent } }));
 
@@ -97,8 +107,13 @@ const cancelledAttempt = async (attempt: () => Promise<unknown>) => {
 };
 
 describe('useSendIcp', () => {
+  let storage: ReturnType<typeof createStorage>;
+
   beforeEach(async () => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    mocks.ii = 'session-principal';
+    storage = createStorage();
+    vi.stubGlobal('localStorage', storage);
     clearDeviceApprovals();
     mocks.getIcpLedgerCanister.mockResolvedValue(mocks.deviceLedger);
     mocks.runOnDevice.mockImplementation((_principal: string, call: () => Promise<unknown>) =>
@@ -146,43 +161,130 @@ describe('useSendIcp', () => {
     });
   });
 
-  it('keeps the createdAt of an uncertain transfer when an older transfer of a closed dialog settles', async () => {
-    const { result } = renderSendIcp();
-    const send = () =>
-      result.current.mutateAsync({
-        toAccount: ICP_ADDRESS,
-        amount: '1',
-        analytics: analyticsParams,
-      });
+  describe('a session transfer with an unknown outcome', () => {
+    const payment = { toAccount: ICP_ADDRESS, amount: '1', analytics: analyticsParams };
+    const lostReply = new Error('Network error');
+    const createdAts = () => mocks.iiLedger.transfer.mock.calls.map(([args]) => args.createdAt);
 
-    // Transfer A waits for the ledger.
-    const transferA = deferred<bigint>();
-    mocks.iiLedger.transfer.mockReturnValueOnce(transferA.promise);
-    let runA!: Promise<unknown>;
-    act(() => {
-      runA = send();
+    it('tells the user that the payment is unconfirmed, and pays once when the retry is a duplicate', async () => {
+      mocks.iiLedger.transfer
+        .mockRejectedValueOnce(lostReply)
+        .mockRejectedValueOnce(new TxDuplicateError(7n));
+      const { result } = renderSendIcp();
+
+      await expect(act(() => result.current.mutateAsync(payment))).rejects.toThrow(
+        'We could not confirm this payment. It may have gone through.',
+      );
+      expect(mocks.analyticsEvent).toHaveBeenCalledWith(
+        'account_send_icp_error',
+        expect.objectContaining({ reason: 'unknown' }),
+      );
+      const retry = await act(() => result.current.mutateAsync(payment));
+
+      expect(retry).toEqual({ blockIndex: 7n, alreadySent: true });
+      expect(createdAts()[1]).toBe(createdAts()[0]);
+
+      // The payment is settled: the same payment again is a new transaction.
+      await act(() => result.current.mutateAsync(payment));
+      expect(createdAts()[2]).not.toBe(createdAts()[0]);
     });
-    await flush();
-    expect(mocks.iiLedger.transfer).toHaveBeenCalledOnce();
 
-    // The dialog closes and opens again. Transfer B ends with an uncertain network error.
-    act(() => result.current.resetCreatedAt());
-    mocks.iiLedger.transfer.mockRejectedValueOnce(new Error('Network error'));
-    await act(async () => {
-      await expect(send()).rejects.toThrow('Network error');
+    it('sends the same transaction after the dialog closed and after a page reload', async () => {
+      mocks.iiLedger.transfer.mockRejectedValue(lostReply);
+      const first = renderSendIcp();
+      await expect(act(() => first.result.current.mutateAsync(payment))).rejects.toThrow();
+      act(() => first.result.current.resetCreatedAt());
+      await expect(act(() => first.result.current.mutateAsync(payment))).rejects.toThrow();
+      first.unmount();
+
+      // The storage holds a hash and a timestamp, no payment details.
+      expect(JSON.stringify([...storage.items.values()])).not.toContain(ICP_ADDRESS);
+
+      const second = renderSendIcp();
+      await expect(act(() => second.result.current.mutateAsync(payment))).rejects.toThrow();
+
+      expect(new Set(createdAts()).size).toBe(1);
     });
 
-    // Transfer A settles, then the user retries transfer B.
-    await act(async () => {
-      transferA.resolve(1n);
-      await runA;
-    });
-    await act(() => send());
+    it('does not share an attempt between two sessions, two sources, or two amounts', async () => {
+      mocks.iiLedger.transfer.mockRejectedValue(lostReply);
+      const { result } = renderSendIcp();
+      const attempt = (params: Partial<typeof payment & { fromSubAccount: number[] }> = {}) =>
+        expect(act(() => result.current.mutateAsync({ ...payment, ...params }))).rejects.toThrow();
 
-    const createdAts = mocks.iiLedger.transfer.mock.calls.map(([args]) => args.createdAt);
-    expect(createdAts).toHaveLength(3);
-    expect(createdAts[0]).not.toBe(createdAts[1]);
-    expect(createdAts[2]).toBe(createdAts[1]);
+      await attempt();
+      await attempt({ fromSubAccount: [1] });
+      await attempt({ amount: '2' });
+      mocks.ii = 'other-principal';
+      const other = renderSendIcp();
+      await expect(act(() => other.result.current.mutateAsync(payment))).rejects.toThrow();
+
+      expect(new Set(createdAts()).size).toBe(4);
+    });
+
+    it('retries the same transaction when another tab finished it and cleared the record', async () => {
+      mocks.iiLedger.transfer.mockRejectedValueOnce(lostReply);
+      const { result } = renderSendIcp();
+      await expect(act(() => result.current.mutateAsync(payment))).rejects.toThrow();
+      storage.items.clear();
+
+      mocks.iiLedger.transfer.mockRejectedValueOnce(new TxDuplicateError(7n));
+      await act(() => result.current.mutateAsync(payment));
+
+      expect(createdAts()[1]).toBe(createdAts()[0]);
+    });
+
+    it('keeps the attempt when the ledger cannot take the retry for a reason that proves nothing', async () => {
+      mocks.iiLedger.icrc1Transfer
+        .mockRejectedValueOnce(lostReply)
+        .mockRejectedValueOnce(
+          new IcrcTransferError({ errorType: { TemporarilyUnavailable: null } }),
+        );
+      const { result } = renderSendIcp();
+      const icrcPayment = { ...payment, toAccount: ICRC_ADDRESS };
+
+      await expect(act(() => result.current.mutateAsync(icrcPayment))).rejects.toThrow();
+      await expect(act(() => result.current.mutateAsync(icrcPayment))).rejects.toThrow(
+        'We could not confirm this payment.',
+      );
+      await act(() => result.current.mutateAsync(icrcPayment));
+
+      const sent = mocks.iiLedger.icrc1Transfer.mock.calls.map(([args]) => args.createdAt);
+      expect(new Set(sent).size).toBe(1);
+    });
+
+    it('asks for a check before a new payment when the ledger can no longer detect a duplicate', async () => {
+      const now = vi.spyOn(Date, 'now');
+      mocks.iiLedger.transfer.mockRejectedValueOnce(lostReply);
+      const first = renderSendIcp();
+      await expect(act(() => first.result.current.mutateAsync(payment))).rejects.toThrow();
+      first.unmount();
+
+      now.mockReturnValue(Date.now() + 25 * 60 * 60 * 1000);
+      mocks.iiLedger.transfer.mockRejectedValueOnce(new TxTooOldError(0));
+      const second = renderSendIcp();
+      await expect(act(() => second.result.current.mutateAsync(payment))).rejects.toThrow(
+        'Check your transactions before you send it again.',
+      );
+      expect(createdAts()[1]).toBe(createdAts()[0]);
+
+      // The user knows now, so the next attempt is a new payment.
+      await act(() => second.result.current.mutateAsync(payment));
+      expect(createdAts()[2]).not.toBe(createdAts()[0]);
+      now.mockRestore();
+    });
+
+    it('starts a new transaction after the ledger rejected the payment', async () => {
+      mocks.iiLedger.transfer.mockRejectedValueOnce(new InsufficientFundsError(0n));
+      const { result } = renderSendIcp();
+
+      await expect(act(() => result.current.mutateAsync(payment))).rejects.toBeInstanceOf(
+        InsufficientFundsError,
+      );
+      await act(() => result.current.mutateAsync(payment));
+
+      expect(createdAts()[1]).not.toBe(createdAts()[0]);
+    });
   });
 
   it('sends to an ICRC-1 account with the session', async () => {
@@ -292,8 +394,8 @@ describe('useSendIcp', () => {
       }),
     );
 
-    expect(icp).toBe(7n);
-    expect(icrc).toBe(8n);
+    expect(icp).toEqual({ blockIndex: 7n, alreadySent: true });
+    expect(icrc).toEqual({ blockIndex: 8n, alreadySent: true });
     expect(mocks.analyticsEvent).not.toHaveBeenCalledWith(
       'ledger_device_send_error',
       expect.anything(),
@@ -381,7 +483,7 @@ describe('useSendIcp', () => {
     );
     const { result } = renderSendIcp();
 
-    let send!: Promise<bigint>;
+    let send!: Promise<unknown>;
     act(() => {
       send = result.current.mutateAsync({
         toAccount: ICP_ADDRESS,
@@ -408,7 +510,7 @@ describe('useSendIcp', () => {
 
     await act(async () => {
       signing.resolve(9n);
-      await expect(send).resolves.toBe(9n);
+      await expect(send).resolves.toEqual({ blockIndex: 9n, alreadySent: false });
     });
     expect(result.current.pending).toBeNull();
   });
@@ -451,7 +553,7 @@ describe('useSendIcp', () => {
       analytics: analyticsParams,
     };
 
-    let send!: Promise<bigint>;
+    let send!: Promise<unknown>;
     act(() => {
       send = result.current.mutateAsync(params);
     });
@@ -461,7 +563,7 @@ describe('useSendIcp', () => {
 
     await act(async () => {
       signing.resolve(5n);
-      await expect(send).resolves.toBe(5n);
+      await expect(send).resolves.toEqual({ blockIndex: 5n, alreadySent: false });
     });
     expect(mocks.analyticsEvent).toHaveBeenCalledWith('ledger_device_send', expect.any(Object));
 

@@ -1,0 +1,60 @@
+/**
+ * Records of transfers that are not finished, in one `localStorage` item. They survive a page
+ * reload, and all tabs share them.
+ */
+export const createPendingRecords = <T>(storageKey: string) => {
+  type Store = Record<string, T>;
+
+  // The records written in this page session that the storage did not take. `localStorage` can
+  // be full or blocked; the session copy still protects against a second transfer until the page
+  // closes. A successful write empties it, so a newer record from another tab is not hidden.
+  const session = new Map<string, T | null>();
+
+  const readStorage = (): Store => {
+    try {
+      const value = localStorage.getItem(storageKey);
+      const parsed: unknown = value === null ? {} : JSON.parse(value);
+
+      return typeof parsed === 'object' && parsed !== null ? (parsed as Store) : {};
+    } catch {
+      return {};
+    }
+  };
+
+  const writeStorage = (store: Store): void => {
+    try {
+      if (Object.keys(store).length === 0) localStorage.removeItem(storageKey);
+      else localStorage.setItem(storageKey, JSON.stringify(store));
+      session.clear();
+    } catch {
+      // Storage can be full or blocked. The session copy keeps the record until the page closes.
+    }
+  };
+
+  const readAll = (): Store => {
+    const store = readStorage();
+    session.forEach((record, key) => {
+      if (record === null) delete store[key];
+      else store[key] = record;
+    });
+
+    return store;
+  };
+
+  return {
+    readAll,
+    read: (key: string): T | undefined => readAll()[key],
+    write: (key: string, record: T): void => {
+      session.set(key, record);
+      writeStorage({ ...readAll(), [key]: record });
+    },
+    /** Forgets the record of the key when `matches` accepts it. A newer record stays. */
+    clear: (key: string, matches: (record: T) => boolean): void => {
+      const store = readAll();
+      if (store[key] === undefined || !matches(store[key])) return;
+      session.set(key, null);
+      delete store[key];
+      writeStorage(store);
+    },
+  };
+};

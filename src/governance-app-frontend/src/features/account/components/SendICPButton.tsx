@@ -333,7 +333,11 @@ export const SendICPDialog: React.FC<DialogProps> = ({
         open={open}
         onOpenChange={onOpenChange}
         processingMessage={t(($) => $.account.transferProcessing, { amount, destination })}
-        successMessage={t(($) => $.account.transferSuccess, { amount, destination })}
+        successMessage={
+          sendIcp.data?.alreadySent
+            ? t(($) => $.account.transferAlreadySent, { amount, destination })
+            : t(($) => $.account.transferSuccess, { amount, destination })
+        }
         navBlockerDescription={t(($) => $.account.confirmNavigation)}
         className="md:max-w-2xl"
         signer={signer}
