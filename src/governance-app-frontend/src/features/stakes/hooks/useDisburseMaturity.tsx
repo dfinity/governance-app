@@ -12,6 +12,7 @@ import { DeviceActionDetail } from '@features/ledger/components/DeviceActionDeta
 
 import { useNnsGovernance } from '@hooks/governance';
 import { useInternetIdentity } from '@hooks/useInternetIdentity';
+import { getNeuronFreeMaturityE8s } from '@utils/neuron';
 import { failedRefresh, QUERY_KEYS } from '@utils/query';
 import { II_SIGNER, type Signer } from '@common/ledger/signer';
 
@@ -26,6 +27,8 @@ type DisburseMaturityParams = {
   destination: DisburseMaturityDestination;
   // Integer 1-100; the canister converts this share of the neuron's maturity to ICP.
   percentageToDisburse: number;
+  /** The free maturity that the user saw when they chose the percentage. */
+  freeMaturityE8s: bigint;
   /** Who signs the call. The neuron controller. Defaults to the Internet Identity session. */
   signer?: Signer;
 };
@@ -97,6 +100,20 @@ export function useDisburseMaturity() {
         });
       };
 
+      // A percentage of a smaller maturity is a second disbursement, for example after an attempt
+      // that succeeded but whose reply was lost. So stop if the certified maturity went down. The
+      // session reads, because the device would ask for one more approval.
+      const checkMaturity = async () => {
+        const neuron = await governanceCanister.getNeuron({
+          neuronId: params.neuronId,
+          certified: true,
+        });
+        if (!neuron?.fullNeuron) return;
+        if (getNeuronFreeMaturityE8s(neuron) >= params.freeMaturityE8s) return;
+        await refresh();
+        throw new Error(t(($) => $.neuronDetailModal.disburseMaturity.errors.maturityChanged));
+      };
+
       const refresh = () =>
         Promise.all([
           queryClient.invalidateQueries({
@@ -111,6 +128,7 @@ export function useDisburseMaturity() {
       if (signer.kind === 'ledger') {
         await runLedgerCall(
           async (canister) => {
+            await checkMaturity();
             await disburseMaturity(canister);
             await refresh();
           },
@@ -132,6 +150,7 @@ export function useDisburseMaturity() {
           },
         );
       } else {
+        await checkMaturity();
         await disburseMaturity(governanceCanister);
         await refresh();
       }

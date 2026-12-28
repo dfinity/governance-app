@@ -10,7 +10,7 @@ import { STAKING_WIZARD_DISSOLVE_DELAY_OPTIONS } from '@features/stakes/componen
 
 import { useNnsGovernance } from '@hooks/governance';
 import { useInternetIdentity } from '@hooks/useInternetIdentity';
-import { formatDissolveDelay } from '@utils/neuron';
+import { formatDissolveDelay, getNeuronDissolveDelaySeconds } from '@utils/neuron';
 import { failedRefresh, QUERY_KEYS } from '@utils/query';
 import { II_SIGNER, type Signer } from '@common/ledger/signer';
 
@@ -46,11 +46,23 @@ export function useIncreaseDelay() {
         params.dissolveDelaySeconds - params.currentDissolveDelaySeconds,
         0,
       );
-      const increaseDelay = (canister: NnsGovernanceCanister) =>
-        canister.increaseDissolveDelay({
+      // The increase is additive, and the delay on the screen can be old, for example after an
+      // attempt that succeeded but whose reply was lost. So measure the increase from the
+      // certified delay. The session reads, because the device would ask for one more approval.
+      const increaseDelay = async (canister: NnsGovernanceCanister) => {
+        const neuron = await governanceCanister.getNeuron({
           neuronId: params.neuronId,
-          additionalDissolveDelaySeconds: additional,
+          certified: true,
         });
+        const missing = neuron?.fullNeuron
+          ? params.dissolveDelaySeconds - Number(getNeuronDissolveDelaySeconds(neuron))
+          : additional;
+        if (missing <= 0) return;
+        await canister.increaseDissolveDelay({
+          neuronId: params.neuronId,
+          additionalDissolveDelaySeconds: missing,
+        });
+      };
 
       const refresh = () =>
         queryClient
