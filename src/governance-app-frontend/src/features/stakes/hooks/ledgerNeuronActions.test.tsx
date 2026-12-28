@@ -17,6 +17,7 @@ import {
 } from '@hooks/useDeviceAction';
 import { QUERY_KEYS } from '@utils/query';
 import { mockDisbursement, mockNeuron } from '@fixtures/neuron';
+import { LedgerErrorCode } from '@common/ledger/errors';
 import { II_SIGNER, type Signer } from '@common/ledger/signer';
 
 import { useDisburseMaturity } from './useDisburseMaturity';
@@ -49,6 +50,7 @@ const mocks = vi.hoisted(() => ({
   },
   getNnsGovernanceCanister: vi.fn(),
   runOnDevice: vi.fn(),
+  sessionGeneration: 0,
   event: vi.fn(),
 }));
 
@@ -68,7 +70,7 @@ vi.mock('@common/canisters', () => ({
 
 vi.mock('@common/ledger/deviceQueue', () => ({
   runOnDevice: mocks.runOnDevice,
-  getDeviceSessionGeneration: () => 0,
+  getDeviceSessionGeneration: () => mocks.sessionGeneration,
 }));
 
 vi.mock('@features/analytics/service', () => ({
@@ -555,6 +557,20 @@ describe('useIncreaseDelay with a Ledger device', () => {
     });
     render(<>{dialog!.detail}</>);
     expect(screen.getByText('Additional delay: 1 minute')).toBeTruthy();
+  });
+
+  it('asks the device for nothing after a logout during the read', async () => {
+    mocks.sessionCanister.getNeuron.mockImplementation(async () => {
+      mocks.sessionGeneration += 1;
+      return locked(50n);
+    });
+    const run = setup();
+
+    await act(async () => {
+      await expect(run()).rejects.toMatchObject({ code: LedgerErrorCode.SessionClosed });
+    });
+
+    expect(mocks.runOnDevice).not.toHaveBeenCalled();
   });
 
   it('signs nothing when an earlier call reached the target in the queue', async () => {

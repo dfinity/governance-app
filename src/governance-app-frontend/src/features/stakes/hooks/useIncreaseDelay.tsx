@@ -13,6 +13,8 @@ import { DeviceActionCancelledError } from '@hooks/useDeviceAction';
 import { useInternetIdentity } from '@hooks/useInternetIdentity';
 import { formatDissolveDelay, getNeuronDissolveDelaySeconds } from '@utils/neuron';
 import { failedRefresh, QUERY_KEYS } from '@utils/query';
+import { getDeviceSessionGeneration } from '@common/ledger/deviceQueue';
+import { LedgerDeviceError, LedgerErrorCode } from '@common/ledger/errors';
 import { II_SIGNER, type Signer } from '@common/ledger/signer';
 
 import { useLedgerNeuronCall } from './useLedgerNeuronCall';
@@ -68,7 +70,12 @@ export function useIncreaseDelay() {
           })
           .catch(failedRefresh);
 
+      const generation = getDeviceSessionGeneration();
       const additional = await readMissingDelay();
+      // A logout during the read must not open a device request in the next session.
+      if (signer.kind === 'ledger' && generation !== getDeviceSessionGeneration()) {
+        throw new LedgerDeviceError(LedgerErrorCode.SessionClosed);
+      }
       if (additional <= 0) {
         await refresh();
         return;
