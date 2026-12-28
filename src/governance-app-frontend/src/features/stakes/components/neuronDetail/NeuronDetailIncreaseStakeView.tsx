@@ -141,11 +141,6 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
       return;
     }
 
-    if (numericAmount > availableBalance) {
-      setValidationError(t(($) => $.neuronDetailModal.increaseStake.errors.insufficientBalance));
-      return;
-    }
-
     if (!accountIdentifier) {
       setValidationError(t(($) => $.neuronDetailModal.increaseStake.errors.failed));
       return;
@@ -157,12 +152,21 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
         ? Array.from(selectedAccount.subAccount)
         : undefined;
     const sender = signer.kind === 'ledger' ? signer.principal : identity?.getPrincipal().toText();
-    // Read before the balance check: a recovery pass can clear the record during it.
-    const pendingTopUp = sender
-      ? readPendingDeviceTopUp(
-          topUpKey({ sender, fromSubAccount, accountIdentifier, amount: numericAmount }),
-        )
-      : undefined;
+    // Read before the checks: a recovery pass can clear the record during the minimum check.
+    // A larger amount has no exact e8s value, and no attempt can exist for it.
+    const canHaveAttempt = numericAmount <= Number.MAX_SAFE_INTEGER;
+    const pendingTopUp =
+      sender && canHaveAttempt
+        ? readPendingDeviceTopUp(
+            topUpKey({ sender, fromSubAccount, accountIdentifier, amount: numericAmount }),
+          )
+        : undefined;
+
+    // The earlier attempt can already have taken the ICP. If not, the ledger checks the balance.
+    if (!pendingTopUp && numericAmount > availableBalance) {
+      setValidationError(t(($) => $.neuronDetailModal.increaseStake.errors.insufficientBalance));
+      return;
+    }
 
     // A retry of a landed transfer sends no new ICP, so it needs no minimum check.
     if (!sessionIsController && !pendingTopUp?.transferred) {
