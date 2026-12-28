@@ -408,8 +408,9 @@ describe('useClaimPendingDeviceStakes', () => {
 
     it('keeps the records that expire while their call runs', async () => {
       mocks.authenticated = true;
-      const day = 24n * 60n * 60n * 1_000_000_000n;
-      const almostExpired = now - day + 60_000_000_000n;
+      // The ledger window of 24 hours, plus one hour for a browser clock that is wrong.
+      const expiry = 25n * 60n * 60n * 1_000_000_000n;
+      const almostExpired = now - expiry + 60_000_000_000n;
       mocks.readAllPendingSessionStakes.mockReturnValue({ '7': stake(almostExpired) });
       mocks.readAllPendingDeviceTopUps.mockReturnValue({
         topUp: {
@@ -454,6 +455,20 @@ describe('useClaimPendingDeviceStakes', () => {
       } finally {
         clock.mockRestore();
       }
+    });
+
+    it('keeps a record right after the ledger window, because the browser clock can be fast', async () => {
+      mocks.authenticated = true;
+      const justOver = 24n * 60n * 60n * 1_000_000_000n + 120_000_000_000n;
+      mocks.readAllPendingSessionStakes.mockReturnValue({ '7': stake(now - justOver) });
+      mocks.sessionGovernance.claimOrRefreshNeuronFromAccount.mockRejectedValue(emptyAccount);
+      renderClaim();
+
+      await waitFor(() =>
+        expect(mocks.sessionGovernance.claimOrRefreshNeuronFromAccount).toHaveBeenCalledTimes(1),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(mocks.clearPendingSessionStake).not.toHaveBeenCalled();
     });
 
     it('leaves the records of another principal alone', async () => {
