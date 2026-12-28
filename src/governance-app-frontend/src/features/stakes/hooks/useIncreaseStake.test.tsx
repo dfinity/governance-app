@@ -259,6 +259,50 @@ describe('useIncreaseStake', () => {
       expect(pendingTopUps.size).toBe(0);
     });
 
+    it('refreshes the neuron before it forgets an expired attempt', async () => {
+      const tooOld = new TxTooOldError(0);
+      mocks.iiLedger.transfer
+        .mockRejectedValueOnce(lostReply)
+        .mockRejectedValueOnce(tooOld)
+        .mockRejectedValueOnce(tooOld);
+      mocks.iiGovernance.claimOrRefreshNeuron.mockRejectedValueOnce(lostReply);
+      const { result } = renderIncreaseStake();
+      const submit = () => act(() => result.current.mutateAsync(params));
+
+      await expect(submit()).rejects.toThrow();
+      // The refresh fails: the ICP can still sit outside the stake, so the record stays.
+      await expect(submit()).rejects.toThrow('may have gone through. Check the stake');
+      expect(pendingTopUps.size).toBe(1);
+
+      await expect(submit()).rejects.toThrow('may have gone through. Check the stake');
+      expect(mocks.iiGovernance.claimOrRefreshNeuron).toHaveBeenCalledTimes(2);
+      expect(pendingTopUps.size).toBe(0);
+      // Every submit sent the same transaction, so nothing was paid again.
+      expect(new Set(createdAts()).size).toBe(1);
+    });
+
+    it('does not replace the record of a newer transfer when a reply comes late', async () => {
+      const reply = deferred<bigint>();
+      mocks.iiLedger.transfer.mockReturnValueOnce(reply.promise);
+      const { result } = renderIncreaseStake();
+      let topUp!: Promise<unknown>;
+      act(() => {
+        topUp = result.current.mutateAsync(params);
+      });
+      await flush();
+
+      // Another tab finished this attempt and started a new one.
+      const [key, first] = [...pendingTopUps.entries()][0];
+      const newer = { ...first, createdAt: '999999', transferred: false };
+      pendingTopUps.set(key, newer);
+      await act(async () => {
+        reply.resolve(1n);
+        await topUp;
+      });
+
+      expect(pendingTopUps.get(key)).toEqual(newer);
+    });
+
     it('keeps one record for each source account', async () => {
       mocks.iiLedger.transfer.mockRejectedValue(lostReply);
       const { result } = renderIncreaseStake();

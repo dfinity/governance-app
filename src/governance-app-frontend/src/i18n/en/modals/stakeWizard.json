@@ -78,6 +78,7 @@
     "insufficientBalance": "Insufficient balance",
     "amountTooLow": "Minimum amount is {{min}} ICP",
     "stakeFailed": "Failed to create neuron",
+    "storageBlocked": "Your browser cannot save this stake, so no ICP was sent. Allow this site to save data, or free some space, then try again.",
     "cannotStake": "You need ICP to lock. Please buy or deposit ICP first."
   },
   "recoveredTitle": "Neuron created",

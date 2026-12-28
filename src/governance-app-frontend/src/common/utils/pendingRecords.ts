@@ -32,13 +32,16 @@ export const createPendingRecords = <T>(storageKey: string) => {
     }
   };
 
-  const writeStorage = (store: Store): void => {
+  const writeStorage = (store: Store): boolean => {
     try {
       if (Object.keys(store).length === 0) localStorage.removeItem(storageKey);
       else localStorage.setItem(storageKey, JSON.stringify(store));
       session.clear();
+
+      return true;
     } catch {
       // Storage can be full or blocked. The session copy keeps the record until the page closes.
+      return false;
     }
   };
 
@@ -55,9 +58,11 @@ export const createPendingRecords = <T>(storageKey: string) => {
   return {
     readAll,
     read: (key: string): T | undefined => readAll()[key],
-    write: (key: string, record: T): void => {
+    /** Returns false when the storage did not take the record, so a page reload loses it. */
+    write: (key: string, record: T): boolean => {
       session.set(key, record);
-      writeStorage({ ...readAll(), [key]: record });
+
+      return writeStorage({ ...readAll(), [key]: record });
     },
     /** Forgets the record of the key when `matches` accepts it. A newer record stays. */
     clear: (key: string, matches: (record: T) => boolean): void => {

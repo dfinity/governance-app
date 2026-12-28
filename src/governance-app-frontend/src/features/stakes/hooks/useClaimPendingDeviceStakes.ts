@@ -117,7 +117,6 @@ const runPass = async (session?: Session): Promise<RecoveredDeviceStakes> => {
       // neuron is refreshed too. The session refreshes as the controller of its own neurons,
       // which adds any amount.
       const governance = session?.governance ?? (await getAnonymousNnsGovernanceCanister());
-      let refreshWorked = true;
       try {
         await governance.claimOrRefreshNeuron({
           neuronId: BigInt(pending.neuronId),
@@ -134,12 +133,11 @@ const runPass = async (session?: Session): Promise<RecoveredDeviceStakes> => {
           }
           continue;
         }
-        // An anonymous refusal cannot rule out a landed transfer that the controller can still
-        // add, so the record waits for a signed-in pass.
-        if (session === undefined) continue;
-        refreshWorked = false;
+        // A refusal cannot rule out a landed transfer that the controller can still add, so the
+        // record waits for a pass of the controller.
+        continue;
       }
-      if (refreshWorked) result.anyRefreshed = true;
+      result.anyRefreshed = true;
       if (pending.transferred) {
         clearPendingDeviceTopUp(key, pending.createdAt);
         result.refreshed.push(pending);

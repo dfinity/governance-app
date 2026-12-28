@@ -244,7 +244,7 @@ describe('useClaimPendingDeviceStakes', () => {
     expect(mocks.successNotification).not.toHaveBeenCalled();
   });
 
-  it('keeps an old unconfirmed top-up when the signed-in refresh adds nothing', async () => {
+  it('leaves an old unconfirmed top-up to the controller when the signed-in refresh is refused', async () => {
     mocks.authenticated = true;
     const now = BigInt(Date.now()) * 1_000_000n;
     const twoDays = 2n * 24n * 60n * 60n * 1_000_000_000n;
@@ -260,11 +260,10 @@ describe('useClaimPendingDeviceStakes', () => {
     renderClaim();
 
     await waitFor(() =>
-      expect(mocks.writePendingDeviceTopUp).toHaveBeenCalledWith(
-        'old',
-        expect.objectContaining({ createdAt: old, refreshedAfterExpiry: true }),
-      ),
+      expect(mocks.sessionGovernance.claimOrRefreshNeuron).toHaveBeenCalledTimes(1),
     );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mocks.writePendingDeviceTopUp).not.toHaveBeenCalled();
     expect(mocks.clearPendingDeviceTopUp).not.toHaveBeenCalled();
     expect(mocks.successNotification).not.toHaveBeenCalled();
   });

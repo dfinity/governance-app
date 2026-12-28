@@ -201,10 +201,17 @@ export function useCreateNeuron(params: Props) {
             if (!isTransferDone) {
               // Kept until the claim succeeds, so a closed wizard or a reload can still claim.
               // Written before the signature: the device can sign after a cancelled dialog.
-              writePendingDeviceStake(signer.principal, {
+              const isSaved = writePendingDeviceStake(signer.principal, {
                 memo: memo.toString(),
                 amount: params.amount,
               });
+              // Only the memo leads to the ICP of the sub-account, so a reload must not lose it.
+              if (!isSaved && storedMemo === null) {
+                clearPendingDeviceStake(signer.principal, memo.toString());
+                setStoredCreatedAt(null);
+                setStoredMemo(null);
+                throw new Error(t(($) => $.stakeWizardModal.errors.storageBlocked));
+              }
               await runApprovedDeviceCall(
                 signer.principal,
                 async (signal) => {
@@ -286,10 +293,15 @@ export function useCreateNeuron(params: Props) {
 
           if (!isTransferDone) {
             // Kept until the claim succeeds, so a closed wizard or a reload can still claim.
-            writePendingSessionStake(memo.toString(), {
+            const isSaved = writePendingSessionStake(memo.toString(), {
               ...source,
               createdAt: attempt.createdAt.toString(),
             });
+            // Only the memo leads to the ICP of the sub-account, so a reload must not lose it.
+            if (!isSaved && !isResumed) {
+              forgetAttempt();
+              throw new Error(t(($) => $.stakeWizardModal.errors.storageBlocked));
+            }
             try {
               await ledgerCanister.transfer({
                 memo,

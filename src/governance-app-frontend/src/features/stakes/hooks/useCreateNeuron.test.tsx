@@ -224,6 +224,7 @@ describe('useCreateNeuron', () => {
       mockNeuron({ neuronId: 42n, dissolveDelaySeconds: BigInt(SECONDS_IN_DAY * 7) }),
     );
     mocks.readPendingDeviceStake.mockReturnValue(undefined);
+    mocks.writePendingDeviceStake.mockReturnValue(true);
     mocks.deviceLedger.transfer.mockResolvedValue(1n);
     mocks.anonymousGovernance.claimOrRefreshNeuronFromAccount.mockResolvedValue(42n);
   });
@@ -309,6 +310,21 @@ describe('useCreateNeuron', () => {
       expect(transfers()).toHaveLength(3);
       expect(transfers()[1]).toEqual(transfers()[0]);
       expect(transfers()[2]).toEqual(transfers()[0]);
+      expect(storage.items.size).toBe(0);
+    });
+
+    it('sends nothing when the browser cannot save the attempt', async () => {
+      const setItem = vi.spyOn(storage, 'setItem').mockImplementation(() => {
+        throw new Error('quota exceeded');
+      });
+      const { result } = renderCreateNeuron({ signer: II_SIGNER });
+
+      await expect(act(() => result.current.mutateAsync())).rejects.toThrow('no ICP was sent');
+      expect(mocks.iiLedger.transfer).not.toHaveBeenCalled();
+
+      setItem.mockRestore();
+      await act(() => result.current.mutateAsync());
+      expect(transfers()).toHaveLength(1);
       expect(storage.items.size).toBe(0);
     });
 
@@ -514,6 +530,14 @@ describe('useCreateNeuron', () => {
     expect(result.current.isTransferDone).toBe(false);
     expect(mocks.clearPendingDeviceStake).toHaveBeenCalledWith(DEVICE_PRINCIPAL, memo.toString());
     expect(result.current.currentStep).toBe(StakingWizardCreateNeuronStep.Done);
+  });
+
+  it('asks the device for nothing when the browser cannot save the attempt', async () => {
+    mocks.writePendingDeviceStake.mockReturnValueOnce(false);
+    const { result } = renderCreateNeuron({ signer: DEVICE_SIGNER });
+
+    await expect(act(() => result.current.mutateAsync())).rejects.toThrow('no ICP was sent');
+    expect(mocks.deviceLedger.transfer).not.toHaveBeenCalled();
   });
 
   it('claims the unclaimed transfer of an earlier wizard session before any new transfer', async () => {

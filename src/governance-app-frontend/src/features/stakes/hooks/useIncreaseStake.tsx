@@ -15,7 +15,7 @@ import { DeviceActionCancelledError } from '@hooks/useDeviceAction';
 import { useInternetIdentity } from '@hooks/useInternetIdentity';
 import { bigIntMul } from '@utils/bigInt';
 import { duplicateTransferOf } from '@utils/errors/duplicateTransfer';
-import { isTopUpInStakeError } from '@utils/errors/governance';
+import { isRefreshBelowMinimumError, isTopUpInStakeError } from '@utils/errors/governance';
 import {
   getTransferOutcome,
   TransferOutcome,
@@ -128,6 +128,10 @@ export function useIncreaseStake() {
       };
 
       const signer = params.signer ?? II_SIGNER;
+      const getRefreshCanister = async () =>
+        signer.kind !== 'ledger' || params.sessionIsController
+          ? governanceCanister
+          : getAnonymousNnsGovernanceCanister();
       const amountE8s = bigIntMul(E8Sn, params.amount);
       const to = AccountIdentifier.fromHex(params.accountIdentifier);
 
@@ -176,7 +180,11 @@ export function useIncreaseStake() {
         }
         // Confirmed here, not after the dialog: a cancelled dialog does not stop the device, and
         // the recovery pass must refresh a transfer that landed late.
-        writePendingDeviceTopUp(key, { ...pending, transferred: true });
+        // A late reply must not replace the record of a newer transfer.
+        const current = readPendingDeviceTopUp(key);
+        if (current === undefined || current.createdAt === pending.createdAt) {
+          writePendingDeviceTopUp(key, { ...pending, transferred: true });
+        }
       };
 
       // Step 1: transfer to the account identifier of the neuron. A top-up whose transfer went
@@ -211,7 +219,23 @@ export function useIncreaseStake() {
           }
         } catch (error: unknown) {
           const outcome = getTransferOutcome(error, earlier !== undefined);
-          if (outcome === TransferOutcome.Rejected || outcome === TransferOutcome.Expired) {
+          // The earlier attempt can have landed with no refresh since, and then the stake does not
+          // show it. Refresh first. If that fails, the record stays for the next attempt or pass.
+          let isRefreshed = true;
+          if (outcome === TransferOutcome.Expired) {
+            try {
+              await refresh(await getRefreshCanister());
+            } catch (refreshError: unknown) {
+              isRefreshed = isRefreshBelowMinimumError(refreshError);
+            }
+            await queryClient
+              .invalidateQueries({ queryKey: [QUERY_KEYS.NNS_GOVERNANCE.NEURONS] })
+              .catch(failedRefresh);
+          }
+          if (
+            outcome === TransferOutcome.Rejected ||
+            (outcome === TransferOutcome.Expired && isRefreshed)
+          ) {
             // The next attempt is a new transaction.
             clearPendingDeviceTopUp(key, pending.createdAt);
             attemptRef.current = null;
@@ -238,11 +262,7 @@ export function useIncreaseStake() {
       try {
         await waitForRecoveryPass();
         if (readPendingDeviceTopUp(key) !== undefined) {
-          await refresh(
-            signer.kind !== 'ledger' || params.sessionIsController
-              ? governanceCanister
-              : await getAnonymousNnsGovernanceCanister(),
-          );
+          await refresh(await getRefreshCanister());
           clearPendingDeviceTopUp(key, pending.createdAt);
         }
       } catch (error: unknown) {
