@@ -25,6 +25,8 @@ import {
   clearPendingDeviceTopUp,
   type PendingDeviceTopUp,
   readAllPendingDeviceTopUps,
+  readPendingDeviceTopUp,
+  writePendingDeviceTopUp,
 } from '../utils/pendingDeviceTopUp';
 import {
   clearPendingSessionStake,
@@ -105,6 +107,7 @@ const runPass = async (session?: Session): Promise<RecoveredDeviceStakes> => {
 
   for (const [key, pending] of Object.entries(readAllPendingDeviceTopUps())) {
     if (pending.sessionPrincipal && pending.sessionPrincipal !== session?.principal) continue;
+    if (pending.refreshedAfterExpiry) continue;
     try {
       // An unconfirmed transfer may have reached the ledger right before a reload, so its
       // neuron is refreshed too. The session refreshes as the controller of its own neurons,
@@ -138,10 +141,13 @@ const runPass = async (session?: Session): Promise<RecoveredDeviceStakes> => {
         result.refreshed.push(pending);
         continue;
       }
-      // Unconfirmed: the device may still sign it. The record dedupes while the ledger
-      // accepts its createdAt; after that window it protects nothing.
-      if (isTransferExpired(BigInt(pending.createdAt))) {
-        clearPendingDeviceTopUp(key, pending.createdAt);
+      // Unconfirmed: nothing tells if this transfer landed. The record stays, so the same top-up
+      // sent again gets the "too old" answer of the ledger, and the user a warning, first.
+      if (
+        isTransferExpired(BigInt(pending.createdAt)) &&
+        readPendingDeviceTopUp(key)?.createdAt === pending.createdAt
+      ) {
+        writePendingDeviceTopUp(key, { ...pending, refreshedAfterExpiry: true });
       }
     } catch (error: unknown) {
       console.warn('Failed to refresh a pending top-up.', error);

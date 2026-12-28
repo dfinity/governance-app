@@ -17,6 +17,11 @@ export type PendingDeviceTopUp = {
   createdAt: string;
   /** True once the ledger confirmed the transfer. The refresh is still pending. */
   transferred: boolean;
+  /**
+   * True once a recovery pass refreshed the neuron after the ledger window of the transfer. The
+   * record then waits only to warn the user before the same top-up is paid again.
+   */
+  refreshedAfterExpiry?: boolean;
   /** The Internet Identity principal that signs the transfer. Absent for a Ledger device. */
   sessionPrincipal?: string;
 };

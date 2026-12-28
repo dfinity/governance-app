@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   runOnDevice: vi.fn(),
   readAllPendingSessionStakes: vi.fn(),
   clearPendingSessionStake: vi.fn(),
+  writePendingDeviceTopUp: vi.fn(),
   sessionGovernance: { claimOrRefreshNeuron: vi.fn(), claimOrRefreshNeuronFromAccount: vi.fn() },
   authenticated: false,
 }));
@@ -41,6 +42,8 @@ vi.mock('../utils/pendingDeviceStake', () => ({
 }));
 vi.mock('../utils/pendingDeviceTopUp', () => ({
   readAllPendingDeviceTopUps: mocks.readAllPendingDeviceTopUps,
+  readPendingDeviceTopUp: (key: string) => mocks.readAllPendingDeviceTopUps()[key],
+  writePendingDeviceTopUp: mocks.writePendingDeviceTopUp,
   clearPendingDeviceTopUp: mocks.clearPendingDeviceTopUp,
 }));
 vi.mock('../utils/pendingSessionStake', () => ({
@@ -179,7 +182,7 @@ describe('useClaimPendingDeviceStakes', () => {
     expect(mocks.successNotification).not.toHaveBeenCalled();
   });
 
-  it('refreshes the neuron of an unconfirmed top-up, keeps a young record and drops an old one', async () => {
+  it('refreshes the neuron of an unconfirmed top-up, and marks only the old record', async () => {
     const now = BigInt(Date.now()) * 1_000_000n;
     const twoDays = 2n * 24n * 60n * 60n * 1_000_000_000n;
     mocks.readAllPendingDeviceTopUps.mockReturnValue({
@@ -194,9 +197,17 @@ describe('useClaimPendingDeviceStakes', () => {
     renderClaim();
 
     await waitFor(() =>
-      expect(mocks.clearPendingDeviceTopUp).toHaveBeenCalledWith('old', (now - twoDays).toString()),
+      expect(mocks.writePendingDeviceTopUp).toHaveBeenCalledWith(
+        'old',
+        expect.objectContaining({
+          createdAt: (now - twoDays).toString(),
+          refreshedAfterExpiry: true,
+        }),
+      ),
     );
-    expect(mocks.clearPendingDeviceTopUp).not.toHaveBeenCalledWith('young', expect.anything());
+    expect(mocks.writePendingDeviceTopUp).toHaveBeenCalledTimes(1);
+    // The record stays: the same top-up sent again must warn the user first.
+    expect(mocks.clearPendingDeviceTopUp).not.toHaveBeenCalled();
     // A transfer that landed right before a reload is in the neuron after the refresh.
     expect(mocks.claimOrRefreshNeuron).toHaveBeenCalledTimes(2);
     expect(mocks.claimOrRefreshNeuron).toHaveBeenCalledWith({
@@ -233,7 +244,7 @@ describe('useClaimPendingDeviceStakes', () => {
     expect(mocks.successNotification).not.toHaveBeenCalled();
   });
 
-  it('drops an old unconfirmed top-up when the signed-in refresh adds nothing', async () => {
+  it('keeps an old unconfirmed top-up when the signed-in refresh adds nothing', async () => {
     mocks.authenticated = true;
     const now = BigInt(Date.now()) * 1_000_000n;
     const twoDays = 2n * 24n * 60n * 60n * 1_000_000_000n;
@@ -248,8 +259,31 @@ describe('useClaimPendingDeviceStakes', () => {
     );
     renderClaim();
 
-    await waitFor(() => expect(mocks.clearPendingDeviceTopUp).toHaveBeenCalledWith('old', old));
+    await waitFor(() =>
+      expect(mocks.writePendingDeviceTopUp).toHaveBeenCalledWith(
+        'old',
+        expect.objectContaining({ createdAt: old, refreshedAfterExpiry: true }),
+      ),
+    );
+    expect(mocks.clearPendingDeviceTopUp).not.toHaveBeenCalled();
     expect(mocks.successNotification).not.toHaveBeenCalled();
+  });
+
+  it('does not refresh a marked top-up on each page load', async () => {
+    mocks.readAllPendingDeviceTopUps.mockReturnValue({
+      old: {
+        neuronId: '43',
+        amount: '6',
+        createdAt: '1',
+        transferred: false,
+        refreshedAfterExpiry: true,
+      },
+      other: { neuronId: '44', amount: '6', createdAt: '1', transferred: true },
+    });
+    renderClaim();
+
+    await waitFor(() => expect(mocks.clearPendingDeviceTopUp).toHaveBeenCalledWith('other', '1'));
+    expect(mocks.claimOrRefreshNeuron).toHaveBeenCalledTimes(1);
   });
 
   it('forgets a transferred top-up of at least 1 ICP that another refresh added', async () => {
