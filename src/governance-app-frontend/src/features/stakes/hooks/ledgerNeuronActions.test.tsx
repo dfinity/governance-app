@@ -126,7 +126,6 @@ const CASES: Case[] = [
         result.current.mutateAsync({
           neuronId: NEURON_ID,
           dissolveDelaySeconds: 170,
-          currentDissolveDelaySeconds: 50,
           signer,
         });
     },
@@ -392,7 +391,6 @@ describe.each([
       result.current.mutateAsync({
         neuronId: NEURON_ID,
         dissolveDelaySeconds: 170,
-        currentDissolveDelaySeconds: 50,
         signer,
       });
   };
@@ -516,4 +514,69 @@ it('does not ask the device for a signature after a cancel during the read', asy
 
   expect(mocks.deviceCanister.increaseDissolveDelay).not.toHaveBeenCalled();
   expect(mocks.deviceCanister.disburseMaturity).not.toHaveBeenCalled();
+});
+
+describe('useIncreaseDelay with a Ledger device', () => {
+  const locked = (seconds: bigint) =>
+    mockNeuron({
+      state: NeuronState.Locked,
+      fullNeuron: { dissolveState: { DissolveDelaySeconds: seconds } },
+    });
+  const setup = () => {
+    const result = renderWithClient(useIncreaseDelay);
+    return () =>
+      result.current.mutateAsync({
+        neuronId: NEURON_ID,
+        dissolveDelaySeconds: 170,
+        signer: DEVICE_SIGNER,
+      });
+  };
+
+  beforeEach(() => {
+    queryClient = new QueryClient();
+    mocks.deviceCanister.increaseDissolveDelay.mockReset();
+    mocks.sessionCanister.getNeuron.mockReset();
+    mocks.getNnsGovernanceCanister.mockReset().mockResolvedValue(mocks.deviceCanister);
+    mocks.runOnDevice.mockReset().mockImplementation((_principal, call) => call());
+  });
+
+  it('shows in the dialog the same increase that the device signs', async () => {
+    mocks.sessionCanister.getNeuron.mockResolvedValue(locked(110n));
+    let dialog: typeof pending = null;
+    mocks.deviceCanister.increaseDissolveDelay.mockImplementation(async () => {
+      dialog = pending;
+    });
+
+    await act(setup());
+
+    expect(mocks.deviceCanister.increaseDissolveDelay).toHaveBeenCalledWith({
+      neuronId: NEURON_ID,
+      additionalDissolveDelaySeconds: 60,
+    });
+    render(<>{dialog!.detail}</>);
+    expect(screen.getByText('Additional delay: 1 minute')).toBeTruthy();
+  });
+
+  it('signs nothing when an earlier call reached the target in the queue', async () => {
+    mocks.sessionCanister.getNeuron
+      .mockResolvedValueOnce(locked(50n))
+      .mockResolvedValueOnce(locked(170n));
+
+    await act(setup());
+
+    expect(mocks.deviceCanister.increaseDissolveDelay).not.toHaveBeenCalled();
+  });
+
+  it('signs nothing when the shown increase became too large in the queue', async () => {
+    mocks.sessionCanister.getNeuron
+      .mockResolvedValueOnce(locked(50n))
+      .mockResolvedValueOnce(locked(100n));
+    const run = setup();
+
+    await act(async () => {
+      await expect(run()).rejects.toThrow('Failed to increase dissolve delay.');
+    });
+
+    expect(mocks.deviceCanister.increaseDissolveDelay).not.toHaveBeenCalled();
+  });
 });

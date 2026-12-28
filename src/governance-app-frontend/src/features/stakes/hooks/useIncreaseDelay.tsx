@@ -20,7 +20,6 @@ import { useLedgerNeuronCall } from './useLedgerNeuronCall';
 type IncreaseDelayParams = {
   neuronId: bigint;
   dissolveDelaySeconds: number;
-  currentDissolveDelaySeconds: number;
   /** Who signs the call. The neuron controller. Defaults to the Internet Identity session. */
   signer?: Signer;
 };
@@ -43,29 +42,24 @@ export function useIncreaseDelay() {
         throw new Error(t(($) => $.neuronDetailModal.increaseDelay.errors.failed));
       }
 
-      const additional = Math.max(
-        params.dissolveDelaySeconds - params.currentDissolveDelaySeconds,
-        0,
-      );
       // The increase is additive, and the delay on the screen can be old, for example after an
       // attempt that succeeded but whose reply was lost. So measure the increase from the
       // certified delay. The session reads, because the device would ask for one more approval.
-      const increaseDelay = async (canister: NnsGovernanceCanister, signal?: AbortSignal) => {
+      const readMissingDelay = async (): Promise<number> => {
         const neuron = await governanceCanister.getNeuron({
           neuronId: params.neuronId,
           certified: true,
         });
-        if (signal?.aborted) throw new DeviceActionCancelledError();
         if (!neuron?.fullNeuron) {
           throw new Error(t(($) => $.neuronDetailModal.increaseDelay.errors.failed));
         }
-        const missing = params.dissolveDelaySeconds - Number(getNeuronDissolveDelaySeconds(neuron));
-        if (missing <= 0) return;
-        await canister.increaseDissolveDelay({
-          neuronId: params.neuronId,
-          additionalDissolveDelaySeconds: missing,
-        });
+        return params.dissolveDelaySeconds - Number(getNeuronDissolveDelaySeconds(neuron));
       };
+      const increaseDelay = (canister: NnsGovernanceCanister) =>
+        canister.increaseDissolveDelay({
+          neuronId: params.neuronId,
+          additionalDissolveDelaySeconds: additional,
+        });
 
       const refresh = () =>
         queryClient
@@ -74,10 +68,25 @@ export function useIncreaseDelay() {
           })
           .catch(failedRefresh);
 
+      const additional = await readMissingDelay();
+      if (additional <= 0) {
+        await refresh();
+        return;
+      }
+
       if (signer.kind === 'ledger') {
         await runLedgerCall(
           async (canister, signal) => {
-            await increaseDelay(canister, signal);
+            // An earlier call can finish while this one waits in the queue of the device. The
+            // dialog shows `additional`, so the device must sign that value or nothing.
+            const missing = await readMissingDelay();
+            if (signal.aborted) throw new DeviceActionCancelledError();
+            if (missing > 0) {
+              if (missing < additional) {
+                throw new Error(t(($) => $.neuronDetailModal.increaseDelay.errors.failed));
+              }
+              await increaseDelay(canister);
+            }
             await refresh();
           },
           {
