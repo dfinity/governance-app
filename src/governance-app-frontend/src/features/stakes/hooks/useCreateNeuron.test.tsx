@@ -320,6 +320,7 @@ describe('useCreateNeuron', () => {
       const { result } = renderCreateNeuron({ signer: II_SIGNER });
 
       await expect(act(() => result.current.mutateAsync())).rejects.toThrow('no ICP was sent');
+      await waitFor(() => expect(result.current.isStakeNotSaved).toBe(true));
       expect(mocks.iiLedger.transfer).not.toHaveBeenCalled();
 
       setItem.mockRestore();

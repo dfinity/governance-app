@@ -73,6 +73,9 @@ type Props = {
   signer?: Signer;
 };
 
+/** The browser did not save the attempt, so the app sent no ICP. */
+class StakeNotSavedError extends Error {}
+
 // New neurons start with this dissolve delay.
 const DEFAULT_DISSOLVE_DELAY_SECONDS = SECONDS_IN_DAY * 7;
 
@@ -101,6 +104,7 @@ const DEFAULT_DISSOLVE_DELAY_SECONDS = SECONDS_IN_DAY * 7;
  *   - currentStep: StakingWizardCreateNeuronStep - current/failed step for progress display
  *   - isTransferDone: true once the transfer went through and the claim is still pending
  *   - isTransferUnconfirmed: true if the transfer may have gone through and its reply was lost
+ *   - isStakeNotSaved: true if the browser could not save the attempt, so no ICP was sent
  *   - stakedAmount: the amount in ICP, the one of a recovered device stake when there is one
  *   - reset: function to reset both mutation and step state
  */
@@ -210,7 +214,7 @@ export function useCreateNeuron(params: Props) {
                 clearPendingDeviceStake(signer.principal, memo.toString());
                 setStoredCreatedAt(null);
                 setStoredMemo(null);
-                throw new Error(t(($) => $.stakeWizardModal.errors.storageBlocked));
+                throw new StakeNotSavedError(t(($) => $.stakeWizardModal.errors.storageBlocked));
               }
               await runApprovedDeviceCall(
                 signer.principal,
@@ -300,7 +304,7 @@ export function useCreateNeuron(params: Props) {
             // Only the memo leads to the ICP of the sub-account, so a reload must not lose it.
             if (!isSaved && !isResumed) {
               forgetAttempt();
-              throw new Error(t(($) => $.stakeWizardModal.errors.storageBlocked));
+              throw new StakeNotSavedError(t(($) => $.stakeWizardModal.errors.storageBlocked));
             }
             try {
               await ledgerCanister.transfer({
@@ -503,6 +507,7 @@ export function useCreateNeuron(params: Props) {
     currentStep,
     isTransferDone,
     isTransferUnconfirmed: mutation.error instanceof TransferOutcomeError,
+    isStakeNotSaved: mutation.error instanceof StakeNotSavedError,
     stakedAmount,
     reset,
   };

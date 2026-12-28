@@ -5,9 +5,11 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cancelPendingDeviceAction } from '@hooks/useDeviceAction';
+import { mapCanisterError } from '@utils/errors';
 import { clearDeviceApprovals, runApprovedDeviceCall } from '@common/ledger/approvedDeviceCall';
 import { clearDeviceQueues } from '@common/ledger/deviceQueue';
 
+import stakeWizard from '../../../../i18n/en/modals/stakeWizard.json';
 import { DeviceApprovalStep } from '../../utils/ledgerStake';
 import { StakingWizardStepConfiguration } from './StakingWizardStepConfiguration';
 import { StakingWizardStepConfirmation } from './StakingWizardStepConfirmation';
@@ -107,6 +109,26 @@ describe('StakingWizardStepConfirmation after a device transfer whose claim fail
 
     expect(screen.queryByTestId('staking-wizard-transfer-done')).toBeNull();
     expect(screen.getByTestId('staking-wizard-error')).toBeTruthy();
+  });
+
+  it('tells the user what to do when the browser cannot save the stake', () => {
+    const error = mapCanisterError(new Error(stakeWizard.errors.storageBlocked));
+    render(
+      <StakingWizardStepConfirmation
+        formState={formState}
+        isProcessing={false}
+        currentStep={StakingWizardCreateNeuronStep.CreateNeuron}
+        error={error}
+        isStakeNotSaved
+        expectedApy="~10%"
+        onDone={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('staking-wizard-not-saved').textContent).toContain(
+      'Allow this site to save data',
+    );
   });
 
   it('labels the hotkey step while processing', () => {
