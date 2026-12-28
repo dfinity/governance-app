@@ -89,6 +89,8 @@ const runPass = async (session?: Session): Promise<RecoveredDeviceStakes> => {
 
   for (const [memo, pending] of Object.entries(readAllPendingSessionStakes())) {
     if (session?.principal !== pending.principal) continue;
+    // Read before the claim: a transfer can still land while a claim that starts earlier runs.
+    const isExpired = isTransferExpired(BigInt(pending.createdAt));
     try {
       const neuronId = await claimDeviceStake({
         controller: Principal.fromText(pending.principal),
@@ -97,7 +99,7 @@ const runPass = async (session?: Session): Promise<RecoveredDeviceStakes> => {
       });
       if (neuronId !== undefined) result.claimedBySession.push(pending);
       // An empty sub-account is no final answer: the transfer can still be on its way.
-      if (neuronId !== undefined || isTransferExpired(BigInt(pending.createdAt))) {
+      if (neuronId !== undefined || isExpired) {
         clearPendingSessionStake(memo);
       }
     } catch (error: unknown) {
@@ -108,6 +110,8 @@ const runPass = async (session?: Session): Promise<RecoveredDeviceStakes> => {
   for (const [key, pending] of Object.entries(readAllPendingDeviceTopUps())) {
     if (pending.sessionPrincipal && pending.sessionPrincipal !== session?.principal) continue;
     if (pending.refreshedAfterExpiry) continue;
+    // Read before the refresh, for the same reason as for a stake.
+    const isExpired = isTransferExpired(BigInt(pending.createdAt));
     try {
       // An unconfirmed transfer may have reached the ledger right before a reload, so its
       // neuron is refreshed too. The session refreshes as the controller of its own neurons,
@@ -143,10 +147,7 @@ const runPass = async (session?: Session): Promise<RecoveredDeviceStakes> => {
       }
       // Unconfirmed: nothing tells if this transfer landed. The record stays, so the same top-up
       // sent again gets the "too old" answer of the ledger, and the user a warning, first.
-      if (
-        isTransferExpired(BigInt(pending.createdAt)) &&
-        readPendingDeviceTopUp(key)?.createdAt === pending.createdAt
-      ) {
+      if (isExpired && readPendingDeviceTopUp(key)?.createdAt === pending.createdAt) {
         writePendingDeviceTopUp(key, { ...pending, refreshedAfterExpiry: true });
       }
     } catch (error: unknown) {

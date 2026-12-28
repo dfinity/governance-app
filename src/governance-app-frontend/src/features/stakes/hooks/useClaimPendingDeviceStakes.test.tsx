@@ -407,6 +407,56 @@ describe('useClaimPendingDeviceStakes', () => {
       expect(mocks.successNotification).not.toHaveBeenCalled();
     });
 
+    it('keeps the records that expire while their call runs', async () => {
+      mocks.authenticated = true;
+      const day = 24n * 60n * 60n * 1_000_000_000n;
+      const almostExpired = now - day + 60_000_000_000n;
+      mocks.readAllPendingSessionStakes.mockReturnValue({ '7': stake(almostExpired) });
+      mocks.readAllPendingDeviceTopUps.mockReturnValue({
+        topUp: {
+          neuronId: '42',
+          amount: '5',
+          createdAt: almostExpired.toString(),
+          transferred: false,
+        },
+      });
+      const clock = vi.spyOn(Date, 'now');
+      const start = Number(now / 1_000_000n);
+      clock.mockReturnValue(start);
+      const expireDuringCall = () => clock.mockReturnValue(start + 120_000);
+      mocks.sessionGovernance.claimOrRefreshNeuronFromAccount.mockImplementation(async () => {
+        expireDuringCall();
+        throw emptyAccount;
+      });
+      mocks.sessionGovernance.claimOrRefreshNeuron.mockImplementation(async () => {
+        expireDuringCall();
+        return 42n;
+      });
+
+      try {
+        // One record in each pass, so each call starts before the expiry.
+        const { unmount } = renderClaim();
+        await waitFor(() =>
+          expect(mocks.sessionGovernance.claimOrRefreshNeuron).toHaveBeenCalledTimes(1),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        unmount();
+        expect(mocks.clearPendingSessionStake).not.toHaveBeenCalled();
+
+        clock.mockReturnValue(start);
+        mocks.writePendingDeviceTopUp.mockClear();
+        mocks.readAllPendingSessionStakes.mockReturnValue({});
+        renderClaim();
+        await waitFor(() =>
+          expect(mocks.sessionGovernance.claimOrRefreshNeuron).toHaveBeenCalledTimes(2),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(mocks.writePendingDeviceTopUp).not.toHaveBeenCalled();
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
     it('leaves the records of another principal alone', async () => {
       mocks.authenticated = true;
       mocks.readAllPendingSessionStakes.mockReturnValue({
