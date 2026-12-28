@@ -1,6 +1,6 @@
-import { TransferError } from '@icp-sdk/canisters/ledger/icp';
 import {
   CouldNotClaimNeuronError,
+  InsufficientAmountError,
   type NeuronInfo,
   NeuronState,
   type NnsGovernanceCanister,
@@ -19,14 +19,23 @@ import {
   getConsistentTopicFollowees,
 } from '@features/voting/utils/topicFollowing';
 
-import { E8Sn, ICP_TRANSACTION_FEE_E8Sn, SECONDS_IN_DAY } from '@constants/extra';
+import {
+  E8Sn,
+  ICP_MIN_STAKE_AMOUNT,
+  ICP_TRANSACTION_FEE_E8Sn,
+  SECONDS_IN_DAY,
+} from '@constants/extra';
 import { useNnsGovernance } from '@hooks/governance';
 import { useIcpLedger } from '@hooks/icpLedger';
 import { DeviceActionCancelledError } from '@hooks/useDeviceAction';
 import { useInternetIdentity } from '@hooks/useInternetIdentity';
 import { bigIntMul } from '@utils/bigInt';
-import { isCertifiedRejectError } from '@utils/errors';
 import { duplicateTransferOf } from '@utils/errors/duplicateTransfer';
+import {
+  getTransferOutcome,
+  TransferOutcome,
+  TransferOutcomeError,
+} from '@utils/errors/transferOutcome';
 import { formatDissolveDelay, isNonEmptyNeuron, isUserController } from '@utils/neuron';
 import { failedRefresh, QUERY_KEYS } from '@utils/query';
 import { getIcpLedgerCanister, getNnsGovernanceCanister } from '@common/canisters';
@@ -47,6 +56,11 @@ import {
   readPendingDeviceStake,
   writePendingDeviceStake,
 } from '../utils/pendingDeviceStake';
+import {
+  clearPendingSessionStake,
+  findPendingSessionStake,
+  writePendingSessionStake,
+} from '../utils/pendingSessionStake';
 
 type Props = {
   amount: string;
@@ -58,6 +72,9 @@ type Props = {
   /** Who signs the stake. The source account decides. Defaults to the Internet Identity session. */
   signer?: Signer;
 };
+
+/** The browser did not save the attempt, so the app sent no ICP. */
+class StakeNotSavedError extends Error {}
 
 // New neurons start with this dissolve delay.
 const DEFAULT_DISSOLVE_DELAY_SECONDS = SECONDS_IN_DAY * 7;
@@ -73,6 +90,10 @@ const DEFAULT_DISSOLVE_DELAY_SECONDS = SECONDS_IN_DAY * 7;
  * Each device call runs through `runApprovedDeviceCall`: in the device queue, behind the
  * approval dialog that opens at its turn.
  *
+ * With the session, the transfer and the claim are two calls too. The memo and the `createdAt` are
+ * saved before the transfer, so a retry after a lost reply is the same ledger transaction, also
+ * after the wizard closes or the page reloads.
+ *
  * A device call that the user cancelled in the dialog can still succeed on the device. Every
  * step is safe to run again: a duplicate transfer counts as done, and the controller steps
  * read the neuron first and apply only what is missing.
@@ -81,7 +102,9 @@ const DEFAULT_DISSOLVE_DELAY_SECONDS = SECONDS_IN_DAY * 7;
  * @returns
  *   - mutation properties (mutate, mutateAsync, isPending, error, reset, etc.)
  *   - currentStep: StakingWizardCreateNeuronStep - current/failed step for progress display
- *   - isTransferDone: true once the device transfer went through and the claim is still pending
+ *   - isTransferDone: true once the transfer went through and the claim is still pending
+ *   - isTransferUnconfirmed: true if the transfer may have gone through and its reply was lost
+ *   - isStakeNotSaved: true if the browser could not save the attempt, so no ICP was sent
  *   - stakedAmount: the amount in ICP, the one of a recovered device stake when there is one
  *   - reset: function to reset both mutation and step state
  */
@@ -99,7 +122,7 @@ export function useCreateNeuron(params: Props) {
   const [createdNeuronId, setCreatedNeuronId] = useState<bigint | null>(null);
   // Keep the createdAt value for retry purposes (used for deduplication at the ledger level)
   const [storedCreatedAt, setStoredCreatedAt] = useState<bigint | null>(null);
-  // Device stake: the memo names the sub-account. A retry after a failed claim reuses it.
+  // The memo names the sub-account. A retry after a failed claim reuses it.
   const [storedMemo, setStoredMemo] = useState<bigint | null>(null);
   const [isTransferDone, setIsTransferDone] = useState(false);
   // Device stake: the amount of an unclaimed transfer from an earlier wizard session.
@@ -137,19 +160,18 @@ export function useCreateNeuron(params: Props) {
       let neuronId = createdNeuronId;
       let step = currentStep;
 
-      // Device only: a cancelled device call can still succeed, so each controller step reads
-      // the neuron inside the device queue, after the pending call settled, and applies only
-      // what is missing. The session reads as hotkey or controller.
+      // A step can be done already: a cancelled device call can still succeed, and an earlier
+      // attempt can lose its reply. So each controller step reads the neuron and applies only what
+      // is missing, for a device inside its queue, after the pending call settled. A first attempt
+      // of the session needs no read. The session reads as hotkey or controller.
+      let isResumed = step !== StakingWizardCreateNeuronStep.CreateNeuron;
       const readNeuron = (id: bigint): Promise<NeuronInfo | undefined> =>
-        signer.kind === 'ledger'
+        signer.kind === 'ledger' || isResumed
           ? governanceCanister.getNeuron({ certified: true, neuronId: id })
           : Promise.resolve(undefined);
 
       // Step 1: Create neuron
-      // This is special step: the stakeNeuron call abstracts both the transfer and the claim_or_refresh_neuron.
-      // If the connection drops after the transfer but before the claim, there could be a need for manual intervention.
-      // At the moment we have not way to detect this and the user would need to manually claim the neuron.
-      // Future ICRC2 support should fix this potential issue.
+      // The transfer funds a governance sub-account, then the claim makes a neuron from it.
       if (step === StakingWizardCreateNeuronStep.CreateNeuron) {
         const createdAt = storedCreatedAt ?? nowInBigIntNanoSeconds();
         setStoredCreatedAt(createdAt);
@@ -183,10 +205,17 @@ export function useCreateNeuron(params: Props) {
             if (!isTransferDone) {
               // Kept until the claim succeeds, so a closed wizard or a reload can still claim.
               // Written before the signature: the device can sign after a cancelled dialog.
-              writePendingDeviceStake(signer.principal, {
+              const isSaved = writePendingDeviceStake(signer.principal, {
                 memo: memo.toString(),
                 amount: params.amount,
               });
+              // Only the memo leads to the ICP of the sub-account, so a reload must not lose it.
+              if (!isSaved && storedMemo === null) {
+                clearPendingDeviceStake(signer.principal, memo.toString());
+                setStoredCreatedAt(null);
+                setStoredMemo(null);
+                throw new StakeNotSavedError(t(($) => $.stakeWizardModal.errors.storageBlocked));
+              }
               await runApprovedDeviceCall(
                 signer.principal,
                 async (signal) => {
@@ -218,12 +247,16 @@ export function useCreateNeuron(params: Props) {
                 // The ledger rejected this transfer, for example as too old. The retry starts
                 // over: it claims the recorded memo first, in case an earlier attempt was
                 // signed late, then transfers with a new memo and a new createdAt.
-                if (
-                  (error instanceof Error && isCertifiedRejectError(error)) ||
-                  error instanceof TransferError
-                ) {
+                const outcome = getTransferOutcome(error, storedMemo !== null);
+                if (outcome === TransferOutcome.Rejected || outcome === TransferOutcome.Expired) {
                   setStoredCreatedAt(null);
                   setStoredMemo(null);
+                }
+                if (outcome === TransferOutcome.Unknown) {
+                  throw new TransferOutcomeError(
+                    t(($) => $.errors.transferUnconfirmed),
+                    error,
+                  );
                 }
                 throw error;
               });
@@ -237,14 +270,78 @@ export function useCreateNeuron(params: Props) {
           }
           step = StakingWizardCreateNeuronStep.AddHotkey;
         } else {
-          neuronId = await governanceCanister.stakeNeuron({
-            stake: bigIntMul(E8Sn, Number(params.amount)),
-            principal: identity.getPrincipal(),
-            fromSubAccount: params.fromSubAccount,
-            ledgerCanister,
-            createdAt,
-            fee: ICP_TRANSACTION_FEE_E8Sn,
-          });
+          const controller = identity.getPrincipal();
+          const principal = controller.toText();
+          const stake = bigIntMul(E8Sn, Number(params.amount));
+          if (stake < bigIntMul(E8Sn, ICP_MIN_STAKE_AMOUNT))
+            throw new InsufficientAmountError(stake);
+
+          const source = {
+            principal,
+            amount: params.amount,
+            fromSubAccount: params.fromSubAccount?.join(',') ?? '',
+          };
+          const earlier =
+            storedMemo === null ? findPendingSessionStake(source) : { memo: storedMemo, createdAt };
+          const attempt = earlier ?? { memo: createStakeMemo(), createdAt };
+          const { memo } = attempt;
+          const claim = () => claimDeviceStake({ controller, memo, canister: governanceCanister });
+          const forgetAttempt = () => {
+            clearPendingSessionStake(memo.toString());
+            setStoredCreatedAt(null);
+            setStoredMemo(null);
+          };
+          isResumed = nonNullish(earlier);
+          setStoredCreatedAt(attempt.createdAt);
+          setStoredMemo(memo);
+
+          if (!isTransferDone) {
+            // Kept until the claim succeeds, so a closed wizard or a reload can still claim.
+            const isSaved = writePendingSessionStake(memo.toString(), {
+              ...source,
+              createdAt: attempt.createdAt.toString(),
+            });
+            // Only the memo leads to the ICP of the sub-account, so a reload must not lose it.
+            if (!isSaved && !isResumed) {
+              forgetAttempt();
+              throw new StakeNotSavedError(t(($) => $.stakeWizardModal.errors.storageBlocked));
+            }
+            try {
+              await ledgerCanister.transfer({
+                memo,
+                amount: stake,
+                fromSubAccount: params.fromSubAccount,
+                to: getStakeAccountIdentifier({ controller, memo }),
+                createdAt: attempt.createdAt,
+                fee: ICP_TRANSACTION_FEE_E8Sn,
+              });
+            } catch (error: unknown) {
+              // A duplicate is an earlier attempt that landed and lost its reply: go on to the claim.
+              const outcome =
+                duplicateTransferOf(error) === undefined
+                  ? getTransferOutcome(error, isResumed)
+                  : undefined;
+              // The ledger refuses an expired transfer from now on, so the sub-account has its final
+              // answer: an earlier attempt funded it, or no attempt ever will.
+              if (outcome === TransferOutcome.Expired) neuronId = (await claim()) ?? null;
+              if (outcome === TransferOutcome.Unknown) {
+                throw new TransferOutcomeError(
+                  t(($) => $.errors.transferUnconfirmed),
+                  error,
+                );
+              }
+              if (outcome !== undefined && isNullish(neuronId)) {
+                forgetAttempt();
+                throw error;
+              }
+            }
+            setIsTransferDone(true);
+          }
+
+          neuronId ??= (await claim()) ?? null;
+          if (isNullish(neuronId)) throw new CouldNotClaimNeuronError();
+          clearPendingSessionStake(memo.toString());
+          setIsTransferDone(false);
           step = StakingWizardCreateNeuronStep.SetDissolveDelay;
         }
         setCreatedNeuronId(neuronId);
@@ -409,6 +506,8 @@ export function useCreateNeuron(params: Props) {
     ...mutation,
     currentStep,
     isTransferDone,
+    isTransferUnconfirmed: mutation.error instanceof TransferOutcomeError,
+    isStakeNotSaved: mutation.error instanceof StakeNotSavedError,
     stakedAmount,
     reset,
   };

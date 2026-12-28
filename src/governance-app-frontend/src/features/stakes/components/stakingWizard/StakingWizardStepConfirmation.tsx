@@ -20,6 +20,10 @@ interface Props {
   error: string | null;
   /** The device transfer went through and the claim failed. The retry claims, no second transfer. */
   isTransferDone?: boolean;
+  /** The transfer may have gone through. `error` tells the user, and the retry does not pay twice. */
+  isTransferUnconfirmed?: boolean;
+  /** The browser could not save the attempt, so no ICP was sent. `error` tells the user what to do. */
+  isStakeNotSaved?: boolean;
   expectedApy: string;
   /** Who signs the steps. For a Ledger device signer, the processing screen shows the device hint. */
   signer?: Signer;
@@ -33,6 +37,8 @@ export function StakingWizardStepConfirmation({
   currentStep,
   error,
   isTransferDone = false,
+  isTransferUnconfirmed = false,
+  isStakeNotSaved = false,
   expectedApy,
   signer,
   onDone,
@@ -112,6 +118,22 @@ export function StakingWizardStepConfirmation({
             <AlertDescription className="font-mono text-[11px] wrap-anywhere opacity-85">
               {error}
             </AlertDescription>
+          </Alert>
+        )}
+        {isTransferUnconfirmed && (
+          <Alert
+            variant="warning"
+            className="text-left"
+            data-testid="staking-wizard-transfer-unconfirmed"
+          >
+            <AlertTriangle />
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        {isStakeNotSaved && (
+          <Alert variant="warning" className="text-left" data-testid="staking-wizard-not-saved">
+            <AlertTriangle />
+            <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
         <Button

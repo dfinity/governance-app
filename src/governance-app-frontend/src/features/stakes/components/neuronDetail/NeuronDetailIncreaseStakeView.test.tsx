@@ -12,6 +12,7 @@ const BELOW_MINIMUM = 'Add at least 2 ICP to this neuron.';
 
 const mocks = vi.hoisted(() => ({
   mutateAsync: vi.fn(),
+  readPendingTopUp: vi.fn(),
   accountBalance: vi.fn(),
   getNeuron: vi.fn(),
   location: { href: '/neurons?view=increase-stake' },
@@ -22,11 +23,15 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 
 vi.mock('../../hooks/useIncreaseStake', () => ({
-  deviceTopUpKey: () => 'key',
+  // Throws for a huge amount, as the real one does.
+  topUpKey: ({ amount }: { amount: number }) => `key|${BigInt(Math.round(amount * 10 ** 8))}`,
   useIncreaseStake: () => ({ mutateAsync: mocks.mutateAsync, isPending: false }),
 }));
 vi.mock('../../hooks/useClaimPendingDeviceStakes', () => ({
   useClaimPendingDeviceStakes: () => undefined,
+}));
+vi.mock('../../utils/pendingDeviceTopUp', () => ({
+  readPendingDeviceTopUp: mocks.readPendingTopUp,
 }));
 vi.mock('@features/accounts/hooks/useAccountSelection', () => ({
   useAccountSelection: () => ({
@@ -70,7 +75,8 @@ const topUp = (controller: string, amount: string) => {
 describe('NeuronDetailIncreaseStakeView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.mutateAsync.mockResolvedValue(undefined);
+    mocks.readPendingTopUp.mockReturnValue(undefined);
+    mocks.mutateAsync.mockResolvedValue({ alreadySent: false });
     mocks.accountBalance.mockResolvedValue(0n);
     mocks.location.href = '/neurons?view=increase-stake';
     mocks.getNeuron.mockResolvedValue(mockNeuron({ fullNeuron: { cachedNeuronStake: 0n } }));
@@ -226,6 +232,27 @@ describe('NeuronDetailIncreaseStakeView', () => {
     answer(0n);
     await new Promise((resolve) => setTimeout(resolve, 0));
 
+    expect(mocks.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it('retries a saved top-up when the balance no longer covers it', async () => {
+    const pending = { neuronId: '1', amount: '11', createdAt: '5', transferred: true };
+    mocks.readPendingTopUp.mockImplementation((key: string) =>
+      key === 'key|1100000000' ? pending : undefined,
+    );
+    topUp(SESSION, '11');
+
+    await waitFor(() =>
+      expect(mocks.mutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ amount: 11, pendingTopUp: pending }),
+      ),
+    );
+  });
+
+  it('reports an insufficient balance for a new top-up above the balance', async () => {
+    topUp(SESSION, '11');
+
+    expect(await screen.findByText('Insufficient balance.')).toBeTruthy();
     expect(mocks.mutateAsync).not.toHaveBeenCalled();
   });
 

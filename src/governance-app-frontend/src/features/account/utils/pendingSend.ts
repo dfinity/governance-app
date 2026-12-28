@@ -22,8 +22,9 @@ export const readPendingSend = (key: string): bigint | undefined => {
 };
 
 /** Records a transfer until its outcome is known. */
-export const writePendingSend = (key: string, createdAt: bigint): void =>
+export const writePendingSend = (key: string, createdAt: bigint): void => {
   records.write(key, createdAt.toString());
+};
 
 /** Forgets the record of the key when it holds this `createdAt`. A newer record stays. */
 export const clearPendingSend = (key: string, createdAt: bigint): void =>

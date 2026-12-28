@@ -1,4 +1,4 @@
-import { AccountIdentifier, TransferError } from '@icp-sdk/canisters/ledger/icp';
+import { AccountIdentifier, type IcpLedgerCanister } from '@icp-sdk/canisters/ledger/icp';
 import { nowInBigIntNanoSeconds } from '@dfinity/utils';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef } from 'react';
@@ -14,9 +14,13 @@ import { useIcpLedger } from '@hooks/icpLedger';
 import { DeviceActionCancelledError } from '@hooks/useDeviceAction';
 import { useInternetIdentity } from '@hooks/useInternetIdentity';
 import { bigIntMul } from '@utils/bigInt';
-import { isCertifiedRejectError } from '@utils/errors';
 import { duplicateTransferOf } from '@utils/errors/duplicateTransfer';
-import { isTopUpInStakeError } from '@utils/errors/governance';
+import { isRefreshBelowMinimumError, isTopUpInStakeError } from '@utils/errors/governance';
+import {
+  getTransferOutcome,
+  TransferOutcome,
+  TransferOutcomeError,
+} from '@utils/errors/transferOutcome';
 import { failedRefresh, QUERY_KEYS } from '@utils/query';
 import { getAnonymousNnsGovernanceCanister, getIcpLedgerCanister } from '@common/canisters';
 import { runApprovedDeviceCall } from '@common/ledger/approvedDeviceCall';
@@ -44,21 +48,30 @@ type IncreaseStakeParams = {
    */
   sessionIsController?: boolean;
   /**
-   * The saved record of this Ledger top-up, read before any wait in the form. A recovery pass can
+   * The saved record of this top-up, read before any wait in the form. A recovery pass can
    * clear the record during that wait; the copy keeps a retry from sending a second transfer.
    */
   pendingTopUp?: PendingDeviceTopUp;
 };
 
-// The device top-ups are keyed by their parameters, so the same top-up sent again from any
-// view or session is the same ledger transaction, not a second one.
-export const deviceTopUpKey = ({
-  signer,
+type IncreaseStakeResult = {
+  /** True if an earlier attempt already made the transfer, so this one sent nothing. */
+  alreadySent: boolean;
+};
+
+// The top-ups are keyed by their parameters, so the same top-up sent again from any view or
+// session is the same ledger transaction, not a second one.
+export const topUpKey = ({
+  sender,
+  fromSubAccount,
   accountIdentifier,
   amount,
-}: Pick<IncreaseStakeParams, 'signer' | 'accountIdentifier' | 'amount'>) =>
+}: Pick<IncreaseStakeParams, 'fromSubAccount' | 'accountIdentifier' | 'amount'> & {
+  /** The principal that signs the transfer. */
+  sender: string;
+}) =>
   [
-    signer?.kind === 'ledger' ? signer.principal : '',
+    fromSubAccount ? `${sender}.${fromSubAccount.join(',')}` : sender,
     accountIdentifier,
     bigIntMul(E8Sn, amount).toString(),
   ].join('|');
@@ -73,6 +86,10 @@ export const deviceTopUpKey = ({
  * device cannot sign `claim_or_refresh`. So the session refreshes a neuron that it controls, and
  * the anonymous governance canister refreshes any other neuron. The target neuron can belong to
  * the session or to a device.
+ *
+ * The transfer is saved before the call, so a retry after a lost reply is the same ledger
+ * transaction, also after the view closes or the page reloads. Once the transfer went through, a
+ * retry refreshes the neuron only.
  */
 export function useIncreaseStake() {
   const { t } = useTranslation();
@@ -82,11 +99,12 @@ export function useIncreaseStake() {
     useNnsGovernance();
   const { canister: ledgerCanister } = useIcpLedger();
 
-  // Keep the createdAt value for retry purposes (used for deduplication at the ledger level)
-  const createdAtRef = useRef<bigint | null>(null);
+  // The unsettled session top-up of this view. A retry uses its `createdAt` even when another tab
+  // finished the top-up and cleared the saved record.
+  const attemptRef = useRef<{ key: string; createdAt: bigint } | null>(null);
 
   return useMutation({
-    mutationFn: async (params: IncreaseStakeParams) => {
+    mutationFn: async (params: IncreaseStakeParams): Promise<IncreaseStakeResult> => {
       if (!governanceCanister || !ledgerCanister || !identity) {
         throw new Error(t(($) => $.neuronDetailModal.increaseStake.errors.failed));
       }
@@ -110,95 +128,44 @@ export function useIncreaseStake() {
       };
 
       const signer = params.signer ?? II_SIGNER;
+      const getRefreshCanister = async () =>
+        signer.kind !== 'ledger' || params.sessionIsController
+          ? governanceCanister
+          : getAnonymousNnsGovernanceCanister();
       const amountE8s = bigIntMul(E8Sn, params.amount);
       const to = AccountIdentifier.fromHex(params.accountIdentifier);
 
-      // Use stored createdAt for retry deduplication, or generate a new one
-      const key = deviceTopUpKey(params);
+      const sender = signer.kind === 'ledger' ? signer.principal : identity.getPrincipal().toText();
+      const key = topUpKey({ ...params, sender });
       const captured = params.pendingTopUp;
-      const latest = signer.kind === 'ledger' ? readPendingDeviceTopUp(key) : undefined;
+      const latest = readPendingDeviceTopUp(key);
       // A record with another createdAt is another transfer, for example from another tab.
       const stored = captured && latest?.createdAt !== captured.createdAt ? undefined : latest;
       // The form read an unconfirmed record that is gone now: its transfer may have landed and
       // been staked. Stop; a new submit is the user's choice to send a new transfer.
-      if (signer.kind === 'ledger' && !stored && captured?.transferred === false) {
+      if (!stored && captured?.transferred === false) {
         throw new Error(t(($) => $.neuronDetailModal.increaseStake.errors.earlierTransferUnknown));
       }
       const record = stored ?? captured;
-      const createdAt =
-        (record ? BigInt(record.createdAt) : createdAtRef.current) ?? nowInBigIntNanoSeconds();
-      if (signer.kind !== 'ledger') createdAtRef.current = createdAt;
+      const earlier = record
+        ? BigInt(record.createdAt)
+        : attemptRef.current?.key === key
+          ? attemptRef.current.createdAt
+          : undefined;
+      const createdAt = earlier ?? nowInBigIntNanoSeconds();
+      if (signer.kind !== 'ledger') attemptRef.current = { key, createdAt };
 
-      if (signer.kind === 'ledger') {
-        const pending = {
-          neuronId: params.neuronId.toString(),
-          amount: params.amount.toString(),
-          createdAt: createdAt.toString(),
-        };
-        // Step 1: the device signs the transfer to the neuron's account identifier. A top-up
-        // whose transfer went through retries the refresh only, from any view or session.
-        if (!record?.transferred) {
-          // Written before the signature: the device can sign after a cancelled dialog.
-          writePendingDeviceTopUp(key, { ...pending, transferred: false });
-          await runApprovedDeviceCall(
-            signer.principal,
-            async (signal) => {
-              const deviceLedger = await getIcpLedgerCanister({ signer });
-              // A cancel during the device connection must not ask for a signature.
-              if (signal.aborted) throw new DeviceActionCancelledError();
-              try {
-                await deviceLedger.transfer({
-                  to,
-                  amount: amountE8s,
-                  fee: ICP_TRANSACTION_FEE_E8Sn,
-                  createdAt,
-                });
-              } catch (error: unknown) {
-                // The device signed an earlier attempt after its dialog was cancelled. The ICP
-                // is on the neuron account, so the refresh below picks it up.
-                if (duplicateTransferOf(error) === undefined) throw error;
-              }
-              // Confirmed here, not after the dialog: a cancelled dialog does not stop the
-              // device, and the recovery pass must refresh a transfer that landed late.
-              writePendingDeviceTopUp(key, { ...pending, transferred: true });
-            },
-            {
-              description: t(($) => $.neuronDetailModal.increaseStake.ledgerDevice.approveTransfer),
-              detail: (
-                <span className="flex flex-col gap-1">
-                  <span>{t(($) => $.common.inIcp, { value: params.amount })}</span>
-                  <span>{params.accountIdentifier}</span>
-                </span>
-              ),
-            },
-          ).catch((error: unknown) => {
-            // The ledger rejected this transfer: the next attempt is a new transaction. A
-            // cancelled approval keeps its createdAt, the device can still sign it.
-            if (
-              (error instanceof Error && isCertifiedRejectError(error)) ||
-              error instanceof TransferError
-            ) {
-              clearPendingDeviceTopUp(key, pending.createdAt);
-            }
-            throw error;
-          });
-        }
+      const pending: Omit<PendingDeviceTopUp, 'transferred'> = {
+        neuronId: params.neuronId.toString(),
+        amount: params.amount.toString(),
+        createdAt: createdAt.toString(),
+        ...(signer.kind === 'ledger' ? {} : { sessionPrincipal: sender }),
+      };
 
-        // Step 2: the device cannot sign `claim_or_refresh`. Anyone can refresh a neuron by id,
-        // but only the controller can add less than the minimum stake. A recovery pass may
-        // refresh this top-up at the same time: wait for it, and skip a top-up that it added.
-        await waitForRecoveryPass();
-        if (readPendingDeviceTopUp(key) !== undefined) {
-          const refreshGovernance = params.sessionIsController
-            ? governanceCanister
-            : await getAnonymousNnsGovernanceCanister();
-          await refresh(refreshGovernance);
-          clearPendingDeviceTopUp(key, pending.createdAt);
-        }
-      } else {
-        // Step 1: Transfer ICP to the neuron's account identifier
+      let alreadySent = record?.transferred ?? false;
+      const transfer = async (canister: IcpLedgerCanister) => {
         try {
-          await ledgerCanister.transfer({
+          await canister.transfer({
             to,
             amount: amountE8s,
             fee: ICP_TRANSACTION_FEE_E8Sn,
@@ -206,17 +173,107 @@ export function useIncreaseStake() {
             createdAt,
           });
         } catch (error: unknown) {
-          // An earlier attempt landed and its refresh failed. The ICP is on the neuron account,
-          // so the refresh below picks it up.
+          // An earlier attempt landed: its reply was lost, or the device signed it after its
+          // dialog was cancelled. The ICP is on the neuron account, so the refresh picks it up.
           if (duplicateTransferOf(error) === undefined) throw error;
+          alreadySent = true;
         }
+        // Confirmed here, not after the dialog: a cancelled dialog does not stop the device, and
+        // the recovery pass must refresh a transfer that landed late.
+        // A late reply must not replace the record of a newer transfer.
+        const current = readPendingDeviceTopUp(key);
+        if (current === undefined || current.createdAt === pending.createdAt) {
+          writePendingDeviceTopUp(key, { ...pending, transferred: true });
+        }
+      };
 
-        // Step 2: Refresh the neuron to update the cached stake
-        await refresh(governanceCanister);
+      // Step 1: transfer to the account identifier of the neuron. A top-up whose transfer went
+      // through retries the refresh only, from any view or session.
+      if (!record?.transferred) {
+        // Written before the call: a lost reply or a cancelled dialog can hide a done transfer.
+        writePendingDeviceTopUp(key, { ...pending, transferred: false });
+        try {
+          if (signer.kind === 'ledger') {
+            await runApprovedDeviceCall(
+              signer.principal,
+              async (signal) => {
+                const deviceLedger = await getIcpLedgerCanister({ signer });
+                // A cancel during the device connection must not ask for a signature.
+                if (signal.aborted) throw new DeviceActionCancelledError();
+                await transfer(deviceLedger);
+              },
+              {
+                description: t(
+                  ($) => $.neuronDetailModal.increaseStake.ledgerDevice.approveTransfer,
+                ),
+                detail: (
+                  <span className="flex flex-col gap-1">
+                    <span>{t(($) => $.common.inIcp, { value: params.amount })}</span>
+                    <span>{params.accountIdentifier}</span>
+                  </span>
+                ),
+              },
+            );
+          } else {
+            await transfer(ledgerCanister);
+          }
+        } catch (error: unknown) {
+          const outcome = getTransferOutcome(error, earlier !== undefined);
+          // The earlier attempt can have landed with no refresh since, and then the stake does not
+          // show it. Refresh first. If that fails, the record stays for the next attempt or pass.
+          let isRefreshed = true;
+          if (outcome === TransferOutcome.Expired) {
+            try {
+              await refresh(await getRefreshCanister());
+            } catch (refreshError: unknown) {
+              isRefreshed = isRefreshBelowMinimumError(refreshError);
+            }
+            await queryClient
+              .invalidateQueries({ queryKey: [QUERY_KEYS.NNS_GOVERNANCE.NEURONS] })
+              .catch(failedRefresh);
+          }
+          if (
+            outcome === TransferOutcome.Rejected ||
+            (outcome === TransferOutcome.Expired && isRefreshed)
+          ) {
+            // The next attempt is a new transaction.
+            clearPendingDeviceTopUp(key, pending.createdAt);
+            attemptRef.current = null;
+          }
+          if (outcome === TransferOutcome.Expired) {
+            throw new TransferOutcomeError(
+              t(($) => $.neuronDetailModal.increaseStake.errors.earlierTransferUnknown),
+              error,
+            );
+          }
+          if (outcome === TransferOutcome.Unknown) {
+            throw new TransferOutcomeError(
+              t(($) => $.errors.transferUnconfirmed),
+              error,
+            );
+          }
+          throw error;
+        }
       }
 
-      // Reset createdAt only after the full flow succeeds
-      createdAtRef.current = null;
+      // Step 2: refresh the neuron. The device cannot sign `claim_or_refresh`. Anyone can refresh a
+      // neuron by id, but only the controller can add less than the minimum stake. A recovery pass
+      // may refresh this top-up at the same time: wait for it, and skip a top-up that it added.
+      try {
+        await waitForRecoveryPass();
+        if (readPendingDeviceTopUp(key) !== undefined) {
+          await refresh(await getRefreshCanister());
+          clearPendingDeviceTopUp(key, pending.createdAt);
+        }
+      } catch (error: unknown) {
+        throw new TransferOutcomeError(
+          t(($) => $.neuronDetailModal.increaseStake.errors.transferDone),
+          error,
+        );
+      }
+
+      // Reset only after the full flow succeeds.
+      attemptRef.current = null;
 
       await Promise.all([
         queryClient.invalidateQueries({
@@ -224,6 +281,8 @@ export function useIncreaseStake() {
         }),
         queryClient.invalidateQueries({ queryKey: [QUERY_KEYS.NNS_GOVERNANCE.NEURONS] }),
       ]).catch(failedRefresh);
+
+      return { alreadySent };
     },
     onSuccess: (_, params) => {
       const properties = { amount_range: getAmountRange(params.amount) };

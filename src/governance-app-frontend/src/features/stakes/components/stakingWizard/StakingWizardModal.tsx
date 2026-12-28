@@ -95,7 +95,7 @@ export function StakingWizardModal({ isOpen, setIsOpen }: Props) {
     signer,
   });
 
-  // An unclaimed device stake from a closed wizard: claim it on open, before a new stake.
+  // An unclaimed stake from a closed wizard: claim it on open, before a new stake.
   useClaimPendingDeviceStakes(isOpen);
 
   const contentRef = useRef<HTMLDivElement>(null);
@@ -381,6 +381,8 @@ export function StakingWizardModal({ isOpen, setIsOpen }: Props) {
                 currentStep={createNeuron.currentStep}
                 error={createNeuron.error ? mapCanisterError(createNeuron.error) : null}
                 isTransferDone={createNeuron.isTransferDone}
+                isTransferUnconfirmed={createNeuron.isTransferUnconfirmed}
+                isStakeNotSaved={createNeuron.isStakeNotSaved}
                 expectedApy={getCurrentApyFormatted()}
                 signer={signer}
                 onDone={() => handleOpenChange(false)}

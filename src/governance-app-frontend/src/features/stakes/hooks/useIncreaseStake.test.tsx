@@ -60,7 +60,13 @@ vi.mock('@common/ledger/approvedDeviceCall', async (importOriginal) => ({
 }));
 
 // An in-memory record of the top-ups whose refresh is pending (the storage of the app).
-type Pending = { neuronId: string; amount: string; createdAt: string; transferred: boolean };
+type Pending = {
+  neuronId: string;
+  amount: string;
+  createdAt: string;
+  transferred: boolean;
+  sessionPrincipal?: string;
+};
 const pendingTopUps = new Map<string, Pending>();
 vi.mock('../utils/pendingDeviceTopUp', () => ({
   readPendingDeviceTopUp: (key: string) => pendingTopUps.get(key),
@@ -128,7 +134,7 @@ const flush = () =>
 
 describe('useIncreaseStake', () => {
   beforeEach(async () => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     mocks.authenticated = true;
     mocks.waitForRecoveryPass.mockResolvedValue(undefined);
     pendingTopUps.clear();
@@ -176,30 +182,138 @@ describe('useIncreaseStake', () => {
     });
   });
 
-  it('refreshes the neuron when the retry of a landed session transfer is a duplicate', async () => {
-    mocks.iiGovernance.claimOrRefreshNeuron.mockRejectedValueOnce(new Error('dropped'));
-    const { result, invalidateQueries } = renderIncreaseStake();
+  describe('a session top-up that did not finish', () => {
+    const lostReply = new Error('connection dropped');
+    const createdAts = () => mocks.iiLedger.transfer.mock.calls.map(([args]) => args.createdAt);
 
-    await expect(act(() => result.current.mutateAsync(params))).rejects.toThrow('dropped');
+    it('says that the transfer is done when the refresh fails, and retries the refresh only', async () => {
+      mocks.iiGovernance.claimOrRefreshNeuron.mockRejectedValueOnce(lostReply);
+      const first = renderIncreaseStake();
+      await expect(act(() => first.result.current.mutateAsync(params))).rejects.toThrow(
+        'The ICP is in the neuron account',
+      );
+      first.unmount();
 
-    // The ledger holds the first transfer, so it answers the retry with a duplicate.
-    mocks.iiLedger.transfer.mockRejectedValueOnce(new TxDuplicateError(7n));
-    await act(() => result.current.mutateAsync(params));
+      const second = renderIncreaseStake();
+      const retry = await act(() => second.result.current.mutateAsync(params));
 
-    const createdAts = mocks.iiLedger.transfer.mock.calls.map(([args]) => args.createdAt);
-    expect(createdAts).toHaveLength(2);
-    expect(createdAts[0]).toBe(createdAts[1]);
-    expect(mocks.iiGovernance.claimOrRefreshNeuron).toHaveBeenCalledTimes(2);
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: [QUERY_KEYS.NNS_GOVERNANCE.NEURONS],
+      expect(retry).toEqual({ alreadySent: true });
+      expect(mocks.iiLedger.transfer).toHaveBeenCalledTimes(1);
+      expect(mocks.iiGovernance.claimOrRefreshNeuron).toHaveBeenCalledTimes(2);
+      expect(pendingTopUps.size).toBe(0);
+
+      // A done top-up starts a new transaction next time.
+      await act(() => second.result.current.mutateAsync(params));
+      expect(createdAts()[1]).not.toBe(createdAts()[0]);
     });
-    expect(mocks.analyticsEvent).toHaveBeenCalledWith('neuron_increase_stake', {
-      amount_range: '1-10',
+
+    it('sends the same transaction from a new view after a lost reply, and pays once', async () => {
+      mocks.iiLedger.transfer
+        .mockRejectedValueOnce(lostReply)
+        .mockRejectedValueOnce(new TxDuplicateError(7n));
+      const first = renderIncreaseStake();
+      await expect(act(() => first.result.current.mutateAsync(params))).rejects.toThrow(
+        'We could not confirm this payment.',
+      );
+      expect([...pendingTopUps.values()]).toEqual([
+        {
+          neuronId: '42',
+          amount: '5',
+          createdAt: createdAts()[0].toString(),
+          transferred: false,
+          sessionPrincipal: 'ii',
+        },
+      ]);
+      first.unmount();
+
+      const second = renderIncreaseStake();
+      const retry = await act(() => second.result.current.mutateAsync(params));
+
+      expect(retry).toEqual({ alreadySent: true });
+      expect(createdAts()[1]).toBe(createdAts()[0]);
+      expect(mocks.iiGovernance.claimOrRefreshNeuron).toHaveBeenCalledTimes(1);
     });
 
-    // A done top-up starts a new transaction next time.
-    await act(() => result.current.mutateAsync(params));
-    expect(mocks.iiLedger.transfer.mock.calls[2][0].createdAt).not.toBe(createdAts[0]);
+    it('retries the same transaction when another tab finished it and cleared the record', async () => {
+      mocks.iiLedger.transfer.mockRejectedValueOnce(lostReply);
+      const { result } = renderIncreaseStake();
+      await expect(act(() => result.current.mutateAsync(params))).rejects.toThrow();
+      pendingTopUps.clear();
+
+      mocks.iiLedger.transfer.mockRejectedValueOnce(new TxDuplicateError(7n));
+      await act(() => result.current.mutateAsync(params));
+
+      expect(createdAts()[1]).toBe(createdAts()[0]);
+    });
+
+    it('asks for a check when the ledger can no longer detect a duplicate', async () => {
+      mocks.iiLedger.transfer
+        .mockRejectedValueOnce(lostReply)
+        .mockRejectedValueOnce(new TxTooOldError(0));
+      const { result } = renderIncreaseStake();
+
+      await expect(act(() => result.current.mutateAsync(params))).rejects.toThrow();
+      await expect(act(() => result.current.mutateAsync(params))).rejects.toThrow(
+        'may have gone through. Check the stake',
+      );
+      expect(pendingTopUps.size).toBe(0);
+    });
+
+    it('refreshes the neuron before it forgets an expired attempt', async () => {
+      const tooOld = new TxTooOldError(0);
+      mocks.iiLedger.transfer
+        .mockRejectedValueOnce(lostReply)
+        .mockRejectedValueOnce(tooOld)
+        .mockRejectedValueOnce(tooOld);
+      mocks.iiGovernance.claimOrRefreshNeuron.mockRejectedValueOnce(lostReply);
+      const { result } = renderIncreaseStake();
+      const submit = () => act(() => result.current.mutateAsync(params));
+
+      await expect(submit()).rejects.toThrow();
+      // The refresh fails: the ICP can still sit outside the stake, so the record stays.
+      await expect(submit()).rejects.toThrow('may have gone through. Check the stake');
+      expect(pendingTopUps.size).toBe(1);
+
+      await expect(submit()).rejects.toThrow('may have gone through. Check the stake');
+      expect(mocks.iiGovernance.claimOrRefreshNeuron).toHaveBeenCalledTimes(2);
+      expect(pendingTopUps.size).toBe(0);
+      // Every submit sent the same transaction, so nothing was paid again.
+      expect(new Set(createdAts()).size).toBe(1);
+    });
+
+    it('does not replace the record of a newer transfer when a reply comes late', async () => {
+      const reply = deferred<bigint>();
+      mocks.iiLedger.transfer.mockReturnValueOnce(reply.promise);
+      const { result } = renderIncreaseStake();
+      let topUp!: Promise<unknown>;
+      act(() => {
+        topUp = result.current.mutateAsync(params);
+      });
+      await flush();
+
+      // Another tab finished this attempt and started a new one.
+      const [key, first] = [...pendingTopUps.entries()][0];
+      const newer = { ...first, createdAt: '999999', transferred: false };
+      pendingTopUps.set(key, newer);
+      await act(async () => {
+        reply.resolve(1n);
+        await topUp;
+      });
+
+      expect(pendingTopUps.get(key)).toEqual(newer);
+    });
+
+    it('keeps one record for each source account', async () => {
+      mocks.iiLedger.transfer.mockRejectedValue(lostReply);
+      const { result } = renderIncreaseStake();
+
+      await expect(act(() => result.current.mutateAsync(params))).rejects.toThrow();
+      await expect(
+        act(() => result.current.mutateAsync({ ...params, fromSubAccount: [1] })),
+      ).rejects.toThrow();
+
+      expect(pendingTopUps.size).toBe(2);
+    });
   });
 
   it('does not refresh the neuron when the ledger rejects a session transfer', async () => {
@@ -211,6 +325,7 @@ describe('useIncreaseStake', () => {
     );
 
     expect(mocks.iiGovernance.claimOrRefreshNeuron).not.toHaveBeenCalled();
+    expect(pendingTopUps.size).toBe(0);
   });
 
   it('transfers with the device behind the approval dialog and refreshes anonymously', async () => {
@@ -346,7 +461,7 @@ describe('useIncreaseStake', () => {
     mocks.deviceLedger.transfer.mockReturnValueOnce(signing.promise);
     const { result } = renderIncreaseStake();
 
-    let topUp!: Promise<void>;
+    let topUp!: Promise<unknown>;
     act(() => {
       topUp = result.current.mutateAsync({ ...params, amount: 9, signer: DEVICE_SIGNER });
     });
@@ -410,7 +525,9 @@ describe('useIncreaseStake', () => {
     mocks.anonymousGovernance.claimOrRefreshNeuron.mockRejectedValueOnce(new Error('dropped'));
     const topUp = { ...params, amount: 11, signer: DEVICE_SIGNER };
     const first = renderIncreaseStake();
-    await expect(act(() => first.result.current.mutateAsync(topUp))).rejects.toThrow('dropped');
+    await expect(act(() => first.result.current.mutateAsync(topUp))).rejects.toThrow(
+      'You do not pay again.',
+    );
     first.unmount();
 
     const second = renderIncreaseStake();
@@ -427,7 +544,7 @@ describe('useIncreaseStake', () => {
 
     await expect(
       act(() => result.current.mutateAsync({ ...params, amount: 13, signer: DEVICE_SIGNER })),
-    ).rejects.toThrow('dropped');
+    ).rejects.toThrow('You do not pay again.');
 
     expect([...pendingTopUps.values()]).toEqual([
       { neuronId: '42', amount: '13', createdAt: expect.any(String), transferred: true },
@@ -463,7 +580,7 @@ describe('useIncreaseStake', () => {
     mocks.anonymousGovernance.claimOrRefreshNeuron.mockRejectedValueOnce(new Error('dropped'));
     const { result } = renderIncreaseStake();
 
-    let topUp!: Promise<void>;
+    let topUp!: Promise<unknown>;
     act(() => {
       topUp = result.current.mutateAsync({ ...params, amount: 14, signer: DEVICE_SIGNER });
     });
@@ -477,7 +594,7 @@ describe('useIncreaseStake', () => {
     // the neuron: the record says the transfer went through.
     await act(async () => {
       signing.resolve(2n);
-      await expect(topUp).rejects.toThrow('dropped');
+      await expect(topUp).rejects.toThrow('You do not pay again.');
     });
     expect([...pendingTopUps.values()]).toEqual([
       { neuronId: '42', amount: '14', createdAt: expect.any(String), transferred: true },
@@ -495,7 +612,7 @@ describe('useIncreaseStake', () => {
     );
     const { result } = renderIncreaseStake();
 
-    let topUp!: Promise<void>;
+    let topUp!: Promise<unknown>;
     act(() => {
       topUp = result.current.mutateAsync({ ...params, signer: DEVICE_SIGNER });
     });

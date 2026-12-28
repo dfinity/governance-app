@@ -83,7 +83,7 @@ function SignedInLayout() {
   useSidebarShortcut();
   useNewFeatureCheck();
   useAnalyticsProperties();
-  // A Ledger device stake that an earlier session signed and did not claim.
+  // A stake or a top-up that an earlier session sent and did not finish.
   useClaimPendingDeviceStakes();
 
   return (

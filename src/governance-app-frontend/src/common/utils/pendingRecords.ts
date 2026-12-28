@@ -1,3 +1,16 @@
+import { nowInBigIntNanoSeconds } from '@dfinity/utils';
+
+import { NANOSECONDS_IN_SECOND, SECONDS_IN_DAY } from '@constants/extra';
+
+// The ledger detects a duplicate only for a `created_at_time` of the last 24 hours.
+// The browser clock can differ from the ledger clock, so one hour more passes before a transfer
+// counts as expired.
+const EXPIRY_NANOS = BigInt(SECONDS_IN_DAY + 60 * 60) * BigInt(NANOSECONDS_IN_SECOND);
+
+/** True if the ledger surely does not accept a transfer with this `createdAt` any more. */
+export const isTransferExpired = (createdAt: bigint): boolean =>
+  nowInBigIntNanoSeconds() - createdAt > EXPIRY_NANOS;
+
 /**
  * Records of transfers that are not finished, in one `localStorage` item. They survive a page
  * reload, and all tabs share them.
@@ -21,13 +34,16 @@ export const createPendingRecords = <T>(storageKey: string) => {
     }
   };
 
-  const writeStorage = (store: Store): void => {
+  const writeStorage = (store: Store): boolean => {
     try {
       if (Object.keys(store).length === 0) localStorage.removeItem(storageKey);
       else localStorage.setItem(storageKey, JSON.stringify(store));
       session.clear();
+
+      return true;
     } catch {
       // Storage can be full or blocked. The session copy keeps the record until the page closes.
+      return false;
     }
   };
 
@@ -44,9 +60,11 @@ export const createPendingRecords = <T>(storageKey: string) => {
   return {
     readAll,
     read: (key: string): T | undefined => readAll()[key],
-    write: (key: string, record: T): void => {
+    /** Returns false when the storage did not take the record, so a page reload loses it. */
+    write: (key: string, record: T): boolean => {
       session.set(key, record);
-      writeStorage({ ...readAll(), [key]: record });
+
+      return writeStorage({ ...readAll(), [key]: record });
     },
     /** Forgets the record of the key when `matches` accepts it. A newer record stays. */
     clear: (key: string, matches: (record: T) => boolean): void => {

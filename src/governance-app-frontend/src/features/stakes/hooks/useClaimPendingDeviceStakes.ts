@@ -1,15 +1,16 @@
 import type { NnsGovernanceCanister } from '@icp-sdk/canisters/nns';
 import { Principal } from '@icp-sdk/core/principal';
-import { nowInBigIntNanoSeconds } from '@dfinity/utils';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { E8Sn, NANOSECONDS_IN_SECOND, SECONDS_IN_DAY } from '@constants/extra';
+import { E8Sn } from '@constants/extra';
 import { useNnsGovernance } from '@hooks/governance';
+import { useInternetIdentity } from '@hooks/useInternetIdentity';
 import { bigIntMul } from '@utils/bigInt';
 import { isRefreshBelowMinimumError, isTopUpInStakeError } from '@utils/errors/governance';
 import { successNotification } from '@utils/notification';
+import { isTransferExpired } from '@utils/pendingRecords';
 import { failedRefresh, QUERY_KEYS } from '@utils/query';
 import { getAnonymousNnsGovernanceCanister } from '@common/canisters';
 import { runOnDevice } from '@common/ledger/deviceQueue';
@@ -24,11 +25,23 @@ import {
   clearPendingDeviceTopUp,
   type PendingDeviceTopUp,
   readAllPendingDeviceTopUps,
+  readPendingDeviceTopUp,
+  writePendingDeviceTopUp,
 } from '../utils/pendingDeviceTopUp';
+import {
+  clearPendingSessionStake,
+  type PendingSessionStake,
+  readAllPendingSessionStakes,
+} from '../utils/pendingSessionStake';
+
+/** The signed-in session. Its principal owns the records of its own transfers. */
+type Session = { governance: NnsGovernanceCanister; principal: string };
 
 export type RecoveredDeviceStakes = {
   /** The stakes claimed in this pass. The neuron has no hotkey yet. */
   claimed: Array<{ principal: string; pending: PendingDeviceStake; neuronId: bigint }>;
+  /** The stakes of the session claimed in this pass. */
+  claimedBySession: PendingSessionStake[];
   /** The confirmed top-ups refreshed in this pass. */
   refreshed: PendingDeviceTopUp[];
   /** True if any refresh in this pass worked, an unconfirmed top-up included. */
@@ -36,11 +49,7 @@ export type RecoveredDeviceStakes = {
 };
 
 // One pass at a time, shared by every mount.
-let pass: { promise: Promise<RecoveredDeviceStakes>; signedIn: boolean } | undefined;
-
-// The ledger accepts a `created_at_time` of the last 24 hours. An older unconfirmed transfer
-// cannot be a duplicate any more, so its record protects nothing.
-const LEDGER_TRANSACTION_WINDOW_NANOS = BigInt(SECONDS_IN_DAY) * BigInt(NANOSECONDS_IN_SECOND);
+let pass: { promise: Promise<RecoveredDeviceStakes>; principal?: string } | undefined;
 
 /**
  * Claims the stake transfers that a Ledger device signed and that no wizard claimed yet, and
@@ -51,11 +60,17 @@ const LEDGER_TRANSACTION_WINDOW_NANOS = BigInt(SECONDS_IN_DAY) * BigInt(NANOSECO
  * queue of its device, so a cancelled transfer that the device still signs lands before the
  * claim reads the sub-account. A stake record whose sub-account holds no ICP is forgotten. A
  * failed call keeps its record for the next pass.
+ *
+ * The stake and top-up transfers of the session leave records too, in case a reply was lost. The
+ * pass handles only the records of the principal that is signed in.
  */
-const runPass = async (
-  sessionGovernance?: NnsGovernanceCanister,
-): Promise<RecoveredDeviceStakes> => {
-  const result: RecoveredDeviceStakes = { claimed: [], refreshed: [], anyRefreshed: false };
+const runPass = async (session?: Session): Promise<RecoveredDeviceStakes> => {
+  const result: RecoveredDeviceStakes = {
+    claimed: [],
+    claimedBySession: [],
+    refreshed: [],
+    anyRefreshed: false,
+  };
 
   for (const [principal, pending] of Object.entries(readAllPendingDeviceStakes())) {
     try {
@@ -72,13 +87,36 @@ const runPass = async (
     }
   }
 
+  for (const [memo, pending] of Object.entries(readAllPendingSessionStakes())) {
+    if (session?.principal !== pending.principal) continue;
+    // Read before the claim: a transfer can still land while a claim that starts earlier runs.
+    const isExpired = isTransferExpired(BigInt(pending.createdAt));
+    try {
+      const neuronId = await claimDeviceStake({
+        controller: Principal.fromText(pending.principal),
+        memo: BigInt(memo),
+        canister: session.governance,
+      });
+      if (neuronId !== undefined) result.claimedBySession.push(pending);
+      // An empty sub-account is no final answer: the transfer can still be on its way.
+      if (neuronId !== undefined || isExpired) {
+        clearPendingSessionStake(memo);
+      }
+    } catch (error: unknown) {
+      console.warn('Failed to claim a pending stake.', error);
+    }
+  }
+
   for (const [key, pending] of Object.entries(readAllPendingDeviceTopUps())) {
+    if (pending.sessionPrincipal && pending.sessionPrincipal !== session?.principal) continue;
+    if (pending.refreshedAfterExpiry) continue;
+    // Read before the refresh, for the same reason as for a stake.
+    const isExpired = isTransferExpired(BigInt(pending.createdAt));
     try {
       // An unconfirmed transfer may have reached the ledger right before a reload, so its
       // neuron is refreshed too. The session refreshes as the controller of its own neurons,
       // which adds any amount.
-      const governance = sessionGovernance ?? (await getAnonymousNnsGovernanceCanister());
-      let refreshWorked = true;
+      const governance = session?.governance ?? (await getAnonymousNnsGovernanceCanister());
       try {
         await governance.claimOrRefreshNeuron({
           neuronId: BigInt(pending.neuronId),
@@ -95,23 +133,23 @@ const runPass = async (
           }
           continue;
         }
-        // An anonymous refusal cannot rule out a landed transfer that the controller can still
-        // add, so the record waits for a signed-in pass.
-        if (sessionGovernance === undefined) continue;
-        refreshWorked = false;
+        // A refusal cannot rule out a landed transfer that the controller can still add, so the
+        // record waits for a pass of the controller.
+        continue;
       }
-      if (refreshWorked) result.anyRefreshed = true;
+      result.anyRefreshed = true;
       if (pending.transferred) {
         clearPendingDeviceTopUp(key, pending.createdAt);
         result.refreshed.push(pending);
         continue;
       }
-      // Unconfirmed: the device may still sign it. The record dedupes while the ledger
-      // accepts its createdAt; after that window it protects nothing.
-      const age = nowInBigIntNanoSeconds() - BigInt(pending.createdAt);
-      if (age > LEDGER_TRANSACTION_WINDOW_NANOS) clearPendingDeviceTopUp(key, pending.createdAt);
+      // Unconfirmed: nothing tells if this transfer landed. The record stays, so the same top-up
+      // sent again gets the "too old" answer of the ledger, and the user a warning, first.
+      if (isExpired && readPendingDeviceTopUp(key)?.createdAt === pending.createdAt) {
+        writePendingDeviceTopUp(key, { ...pending, refreshedAfterExpiry: true });
+      }
     } catch (error: unknown) {
-      console.warn('Failed to refresh a pending Ledger device top-up.', error);
+      console.warn('Failed to refresh a pending top-up.', error);
     }
   }
 
@@ -128,25 +166,26 @@ export const waitForRecoveryPass = async (): Promise<void> => {
  * pass runs a second pass when the first ends, so the controller refreshes too. The results of
  * both passes come back together.
  */
-export const claimPendingDeviceStakes = (
-  sessionGovernance?: NnsGovernanceCanister,
-): Promise<RecoveredDeviceStakes> => {
-  if (pass !== undefined && (pass.signedIn || sessionGovernance === undefined)) return pass.promise;
+export const claimPendingDeviceStakes = (session?: Session): Promise<RecoveredDeviceStakes> => {
+  if (pass && (session === undefined || pass.principal === session.principal)) return pass.promise;
 
+  // The results of a pass that another principal started belong to that principal.
+  const isOtherSession = pass?.principal !== undefined;
   const previous = pass?.promise;
   const promise = (async () => {
     const first = await previous;
-    const second = await runPass(sessionGovernance);
-    if (first === undefined) return second;
+    const second = await runPass(session);
+    if (first === undefined || isOtherSession) return second;
     return {
       claimed: [...first.claimed, ...second.claimed],
+      claimedBySession: [...first.claimedBySession, ...second.claimedBySession],
       refreshed: [...first.refreshed, ...second.refreshed],
       anyRefreshed: first.anyRefreshed || second.anyRefreshed,
     };
   })().finally(() => {
     if (pass?.promise === promise) pass = undefined;
   });
-  pass = { promise, signedIn: sessionGovernance !== undefined };
+  pass = { promise, principal: session?.principal };
   return promise;
 };
 
@@ -159,15 +198,26 @@ export const useClaimPendingDeviceStakes = (enabled = true): void => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { canister, authenticated } = useNnsGovernance();
+  const principal = useInternetIdentity().identity?.getPrincipal().toText();
   const sessionGovernance = authenticated ? canister : undefined;
 
   useEffect(() => {
     if (!enabled) return;
     let active = true;
 
-    void claimPendingDeviceStakes(sessionGovernance).then(
-      ({ claimed, refreshed, anyRefreshed }) => {
-        if (!active || (claimed.length === 0 && !anyRefreshed)) return;
+    const session =
+      sessionGovernance && principal ? { governance: sessionGovernance, principal } : undefined;
+
+    void claimPendingDeviceStakes(session).then(
+      ({ claimed, claimedBySession, refreshed, anyRefreshed }) => {
+        if (!active) return;
+        if (claimed.length === 0 && claimedBySession.length === 0 && !anyRefreshed) return;
+        claimedBySession.forEach((pending) =>
+          successNotification({
+            title: t(($) => $.stakeWizardModal.recoveredTitle),
+            description: t(($) => $.stakeWizardModal.recovered, { amount: pending.amount }),
+          }),
+        );
         claimed.forEach(({ pending }) =>
           successNotification({
             title: t(($) => $.stakeWizardModal.ledgerDevice.recoveredTitle),
@@ -193,5 +243,5 @@ export const useClaimPendingDeviceStakes = (enabled = true): void => {
     return () => {
       active = false;
     };
-  }, [enabled, queryClient, sessionGovernance, t]);
+  }, [enabled, principal, queryClient, sessionGovernance, t]);
 };
