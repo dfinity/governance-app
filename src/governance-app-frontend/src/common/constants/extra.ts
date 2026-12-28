@@ -87,6 +87,7 @@ export const FIAT_CURRENCY_STORAGE_KEY = 'nns-fiat-currency';
 export const FORECAST_PERIOD_STORAGE_KEY = 'nns-forecast-period';
 export const PENDING_DEVICE_STAKE_STORAGE_KEY = 'nns-ledger-pending-stake';
 export const PENDING_DEVICE_TOP_UP_STORAGE_KEY = 'nns-ledger-pending-top-up';
+export const PENDING_SESSION_STAKE_STORAGE_KEY = 'nns-pending-stake';
 export const PENDING_SEND_STORAGE_KEY = 'nns-pending-send';
 
 // External Links

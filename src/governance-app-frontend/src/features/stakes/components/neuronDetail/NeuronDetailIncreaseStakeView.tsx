@@ -33,7 +33,7 @@ import { errorNotification, successNotification } from '@utils/notification';
 import { roundToE8sPrecision } from '@utils/numbers';
 
 import { useClaimPendingDeviceStakes } from '../../hooks/useClaimPendingDeviceStakes';
-import { deviceTopUpKey, useIncreaseStake } from '../../hooks/useIncreaseStake';
+import { topUpKey, useIncreaseStake } from '../../hooks/useIncreaseStake';
 import { readPendingDeviceTopUp } from '../../utils/pendingDeviceTopUp';
 
 type Props = {
@@ -113,7 +113,7 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
   };
 
   const { mutateAsync, isPending, variables } = useIncreaseStake();
-  // A device top-up whose refresh failed in an earlier view: refresh it now, no balance needed.
+  // A top-up whose refresh failed in an earlier view: refresh it now, no balance needed.
   useClaimPendingDeviceStakes();
 
   const handleAccountChange = (accountId: string) => {
@@ -152,13 +152,17 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
     }
 
     const signer = getAccountSigner(selectedAccount);
-    // Read before the balance check: a recovery pass can clear the record during it.
-    const pendingTopUp =
-      signer.kind === 'ledger'
-        ? readPendingDeviceTopUp(
-            deviceTopUpKey({ signer, accountIdentifier, amount: numericAmount }),
-          )
+    const fromSubAccount =
+      selectedAccount?.type === AccountType.Subaccount && nonNullish(selectedAccount.subAccount)
+        ? Array.from(selectedAccount.subAccount)
         : undefined;
+    const sender = signer.kind === 'ledger' ? signer.principal : identity?.getPrincipal().toText();
+    // Read before the balance check: a recovery pass can clear the record during it.
+    const pendingTopUp = sender
+      ? readPendingDeviceTopUp(
+          topUpKey({ sender, fromSubAccount, accountIdentifier, amount: numericAmount }),
+        )
+      : undefined;
 
     // A retry of a landed transfer sends no new ICP, so it needs no minimum check.
     if (!sessionIsController && !pendingTopUp?.transferred) {
@@ -191,13 +195,8 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
 
     onProcessingChange(true);
 
-    const fromSubAccount =
-      selectedAccount?.type === AccountType.Subaccount && nonNullish(selectedAccount.subAccount)
-        ? Array.from(selectedAccount.subAccount)
-        : undefined;
-
     try {
-      await mutateAsync({
+      const { alreadySent } = await mutateAsync({
         neuronId: neuron.neuronId,
         accountIdentifier,
         amount: numericAmount,
@@ -209,7 +208,9 @@ export function NeuronDetailIncreaseStakeView({ neuron, onSuccess, onProcessingC
       });
 
       successNotification({
-        description: t(($) => $.neuronDetailModal.increaseStake.success, { amount }),
+        description: alreadySent
+          ? t(($) => $.neuronDetailModal.increaseStake.alreadySent, { amount })
+          : t(($) => $.neuronDetailModal.increaseStake.success, { amount }),
       });
 
       // The parent defers the actual navigation until the blocker has been released.

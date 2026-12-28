@@ -80,6 +80,8 @@
     "stakeFailed": "Failed to create neuron",
     "cannotStake": "You need ICP to lock. Please buy or deposit ICP first."
   },
+  "recoveredTitle": "Neuron created",
+  "recovered": "An earlier stake of {{amount}} ICP went through and is now a neuron. Open the neuron to set its lock period.",
   "confirmNavigation": "Your neuron is being created, leaving this page may cause unexpected results. Are you sure you want to leave?",
   "confirmNavigationUnsaved": "Your progress will not be saved. Are you sure you want to leave?",
   "ledgerDevice": {

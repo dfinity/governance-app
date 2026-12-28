@@ -17,17 +17,19 @@
     "confirm": "Confirm",
     "confirming": "Topping up neuron, please wait...",
     "success": "Successfully added {{amount}} ICP to your neuron.",
+    "alreadySent": "Your earlier top-up of {{amount}} ICP went through and is in the neuron. No second transfer was made.",
     "errors": {
       "amountTooLow": "Enter an amount greater than zero.",
       "amountBelowMinimum": "Add at least {{min}} ICP to this neuron.",
       "earlierTransferUnknown": "An earlier transfer to this neuron may have gone through. Check the stake, then try again.",
+      "transferDone": "The ICP is in the neuron account, but the stake is not updated yet. Try again to update it. You do not pay again.",
       "insufficientBalance": "Insufficient balance.",
       "failed": "Failed to top up neuron. Please try again."
     },
     "ledgerDevice": {
       "approveTransfer": "Check the amount and the neuron account on the device screen and approve the transfer.",
       "recoveredTitle": "Neuron refreshed",
-      "recovered": "An earlier top-up of {{amount}} ICP from a Ledger device account is now in the neuron."
+      "recovered": "An earlier top-up of {{amount}} ICP is now in the neuron."
     }
   },
   "increaseDelay": {

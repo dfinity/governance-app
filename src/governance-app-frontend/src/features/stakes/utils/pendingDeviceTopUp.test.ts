@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PENDING_DEVICE_TOP_UP_STORAGE_KEY } from '@constants/extra';
+import { createStorage } from '@fixtures/storage';
 
 import {
   clearPendingDeviceTopUp,
@@ -10,17 +11,6 @@ import {
 
 const DEVICE = 'aaaaa-aa';
 const OTHER = 'rrkah-fqaaa-aaaaa-aaaaq-cai';
-
-/** An in-memory `localStorage`: the one of the test environment has no `setItem`. */
-const createStorage = () => {
-  const items = new Map<string, string>();
-  return {
-    getItem: (key: string) => items.get(key) ?? null,
-    setItem: (key: string, value: string) => items.set(key, value),
-    removeItem: (key: string) => items.delete(key),
-    items,
-  };
-};
 
 describe('pendingDeviceTopUp', () => {
   let storage: ReturnType<typeof createStorage>;

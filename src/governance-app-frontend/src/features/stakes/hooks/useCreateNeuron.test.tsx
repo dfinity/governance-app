@@ -1,6 +1,10 @@
 import '@/i18n/config';
 
-import { TxDuplicateError, TxTooOldError } from '@icp-sdk/canisters/ledger/icp';
+import {
+  InsufficientFundsError,
+  TxDuplicateError,
+  TxTooOldError,
+} from '@icp-sdk/canisters/ledger/icp';
 import {
   CouldNotClaimNeuronError,
   type NeuronInfo,
@@ -21,6 +25,7 @@ import {
   usePendingDeviceAction,
 } from '@hooks/useDeviceAction';
 import { mockNeuron } from '@fixtures/neuron';
+import { createStorage } from '@fixtures/storage';
 import { clearDeviceApprovals } from '@common/ledger/approvedDeviceCall';
 import { II_SIGNER } from '@common/ledger/signer';
 
@@ -35,7 +40,7 @@ const DEVICE_SIGNER = { kind: 'ledger', principal: DEVICE_PRINCIPAL } as const;
 const mocks = vi.hoisted(() => ({
   // Internet Identity canisters (the `use*` hooks).
   iiGovernance: {
-    stakeNeuron: vi.fn(),
+    claimOrRefreshNeuronFromAccount: vi.fn(),
     addHotkey: vi.fn(),
     increaseDissolveDelay: vi.fn(),
     autoStakeMaturity: vi.fn(),
@@ -111,12 +116,18 @@ vi.mock('../utils/pendingDeviceStake', () => ({
 }));
 
 type Options = {
+  amount?: string;
   signer?: typeof DEVICE_SIGNER | typeof II_SIGNER;
   autoStake?: boolean;
   dissolving?: boolean;
 };
 
-const renderCreateNeuron = ({ signer, autoStake = true, dissolving = false }: Options = {}) => {
+const renderCreateNeuron = ({
+  amount = '10',
+  signer,
+  autoStake = true,
+  dissolving = false,
+}: Options = {}) => {
   const queryClient = new QueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
@@ -125,7 +136,7 @@ const renderCreateNeuron = ({ signer, autoStake = true, dissolving = false }: Op
   return renderHook(
     () => ({
       ...useCreateNeuron({
-        amount: '10',
+        amount,
         dissolveDelaySeconds: SECONDS_IN_DAY * 30,
         autoStakeMaturity: autoStake,
         startDissolving: dissolving,
@@ -187,8 +198,12 @@ const flush = () =>
 let runApprovedDeviceCall: typeof import('@common/ledger/approvedDeviceCall').runApprovedDeviceCall;
 
 describe('useCreateNeuron', () => {
+  let storage: ReturnType<typeof createStorage>;
+
   beforeEach(async () => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    storage = createStorage();
+    vi.stubGlobal('localStorage', storage);
     mocks.getNnsDappAccount.mockResolvedValue({ Ok: { hardware_wallet_accounts: [] } });
     clearDeviceApprovals();
     ({ runApprovedDeviceCall } = await vi.importActual<
@@ -201,7 +216,8 @@ describe('useCreateNeuron', () => {
     mocks.runOnDevice.mockImplementation((_principal: string, call: () => Promise<unknown>) =>
       call(),
     );
-    mocks.iiGovernance.stakeNeuron.mockResolvedValue(42n);
+    mocks.iiGovernance.claimOrRefreshNeuronFromAccount.mockResolvedValue(42n);
+    mocks.iiLedger.transfer.mockResolvedValue(1n);
     mocks.iiGovernance.listNeurons.mockResolvedValue([]);
     // A new neuron: the default 7-day delay, not dissolving.
     mocks.iiGovernance.getNeuron.mockResolvedValue(
@@ -212,19 +228,23 @@ describe('useCreateNeuron', () => {
     mocks.anonymousGovernance.claimOrRefreshNeuronFromAccount.mockResolvedValue(42n);
   });
 
-  it('stakes with the session: one stakeNeuron call, then the steps on the session canister', async () => {
+  it('stakes with the session: a transfer, a claim, then the steps on the session canister', async () => {
     const { result } = renderCreateNeuron({ signer: II_SIGNER, dissolving: true });
 
     await act(() => result.current.mutateAsync());
 
-    expect(mocks.iiGovernance.stakeNeuron).toHaveBeenCalledWith(
-      expect.objectContaining({
-        stake: 1_000_000_000n,
-        principal: Principal.fromText(II_PRINCIPAL),
-        ledgerCanister: mocks.iiLedger,
-        fee: ICP_TRANSACTION_FEE_E8Sn,
-      }),
+    const controller = Principal.fromText(II_PRINCIPAL);
+    const transfer = mocks.iiLedger.transfer.mock.calls[0][0];
+    expect(transfer.amount).toBe(1_000_000_000n);
+    expect(transfer.fee).toBe(ICP_TRANSACTION_FEE_E8Sn);
+    expect(transfer.to.toHex()).toBe(
+      getStakeAccountIdentifier({ controller, memo: transfer.memo }).toHex(),
     );
+    expect(mocks.iiGovernance.claimOrRefreshNeuronFromAccount).toHaveBeenCalledWith({
+      controller,
+      memo: transfer.memo,
+    });
+    expect(storage.items.size).toBe(0);
     expect(mocks.iiGovernance.increaseDissolveDelay).toHaveBeenCalledWith({
       neuronId: 42n,
       additionalDissolveDelaySeconds: SECONDS_IN_DAY * 23,
@@ -242,6 +262,143 @@ describe('useCreateNeuron', () => {
     expect(result.current.currentStep).toBe(StakingWizardCreateNeuronStep.Done);
   });
 
+  describe('a session stake that did not finish', () => {
+    const lostReply = new Error('connection dropped');
+    const emptyAccount = new UnrecognizedTypeError(
+      'Unrecognized ClaimOrRefresh error in {"command":[{"Error":{"error_message":"not enough funds","error_type":14}}]}',
+    );
+    const transfers = () => mocks.iiLedger.transfer.mock.calls.map(([request]) => request);
+    const claim = mocks.iiGovernance.claimOrRefreshNeuronFromAccount;
+
+    it('pays once when the reply of the transfer is lost and the user tries again', async () => {
+      mocks.iiLedger.transfer
+        .mockRejectedValueOnce(lostReply)
+        .mockRejectedValueOnce(new TxDuplicateError(7n));
+      const { result } = renderCreateNeuron({ signer: II_SIGNER });
+
+      await expect(act(() => result.current.mutateAsync())).rejects.toThrow(
+        'We could not confirm this payment.',
+      );
+      await waitFor(() => expect(result.current.isTransferUnconfirmed).toBe(true));
+      expect(claim).not.toHaveBeenCalled();
+      await act(() => result.current.mutateAsync());
+
+      // The ledger compares every field, so the retry must be the same request.
+      expect(transfers()).toHaveLength(2);
+      expect(transfers()[1]).toEqual(transfers()[0]);
+      expect(claim).toHaveBeenCalledTimes(1);
+      expect(result.current.isTransferUnconfirmed).toBe(false);
+      expect(result.current.currentStep).toBe(StakingWizardCreateNeuronStep.Done);
+      expect(storage.items.size).toBe(0);
+    });
+
+    it('sends the same transaction after the wizard closed or the page reloaded', async () => {
+      mocks.iiLedger.transfer
+        .mockRejectedValueOnce(lostReply)
+        .mockRejectedValueOnce(lostReply)
+        .mockRejectedValueOnce(new TxDuplicateError(7n));
+      const first = renderCreateNeuron({ signer: II_SIGNER });
+      await expect(act(() => first.result.current.mutateAsync())).rejects.toThrow();
+      act(() => first.result.current.reset());
+      await expect(act(() => first.result.current.mutateAsync())).rejects.toThrow();
+      first.unmount();
+
+      const second = renderCreateNeuron({ signer: II_SIGNER });
+      await act(() => second.result.current.mutateAsync());
+
+      expect(transfers()).toHaveLength(3);
+      expect(transfers()[1]).toEqual(transfers()[0]);
+      expect(transfers()[2]).toEqual(transfers()[0]);
+      expect(storage.items.size).toBe(0);
+    });
+
+    it('starts a new stake when the amount is different, and keeps the first record', async () => {
+      mocks.iiLedger.transfer.mockRejectedValueOnce(lostReply);
+      const first = renderCreateNeuron({ signer: II_SIGNER });
+      await expect(act(() => first.result.current.mutateAsync())).rejects.toThrow();
+
+      const second = renderCreateNeuron({ signer: II_SIGNER, amount: '11' });
+      await act(() => second.result.current.mutateAsync());
+
+      expect(transfers()[1].memo).not.toBe(transfers()[0].memo);
+      const [records] = [...storage.items.values()].map((value) => JSON.parse(value));
+      expect(Object.keys(records)).toEqual([transfers()[0].memo.toString()]);
+    });
+
+    it('retries only the claim when the claim failed', async () => {
+      claim.mockRejectedValueOnce(lostReply);
+      const { result } = renderCreateNeuron({ signer: II_SIGNER });
+
+      await expect(act(() => result.current.mutateAsync())).rejects.toThrow('connection dropped');
+      await waitFor(() => expect(result.current.isTransferDone).toBe(true));
+      expect(result.current.isTransferUnconfirmed).toBe(false);
+      await act(() => result.current.mutateAsync());
+
+      expect(transfers()).toHaveLength(1);
+      expect(claim).toHaveBeenCalledTimes(2);
+      expect(result.current.currentStep).toBe(StakingWizardCreateNeuronStep.Done);
+    });
+
+    it('claims the neuron when the ledger refuses the retry as too old and the ICP landed', async () => {
+      mocks.iiLedger.transfer
+        .mockRejectedValueOnce(lostReply)
+        .mockRejectedValueOnce(new TxTooOldError(0));
+      const { result } = renderCreateNeuron({ signer: II_SIGNER });
+
+      await expect(act(() => result.current.mutateAsync())).rejects.toThrow();
+      await act(() => result.current.mutateAsync());
+
+      expect(claim).toHaveBeenCalledTimes(1);
+      expect(result.current.currentStep).toBe(StakingWizardCreateNeuronStep.Done);
+    });
+
+    it('starts over only when the ledger refuses the retry as too old and no ICP landed', async () => {
+      mocks.iiLedger.transfer
+        .mockRejectedValueOnce(lostReply)
+        .mockRejectedValueOnce(new TxTooOldError(0));
+      claim.mockRejectedValueOnce(emptyAccount);
+      const { result } = renderCreateNeuron({ signer: II_SIGNER });
+
+      await expect(act(() => result.current.mutateAsync())).rejects.toThrow();
+      await expect(act(() => result.current.mutateAsync())).rejects.toBeInstanceOf(TxTooOldError);
+      expect(storage.items.size).toBe(0);
+      await act(() => result.current.mutateAsync());
+
+      expect(transfers()[2].memo).not.toBe(transfers()[0].memo);
+      expect(transfers()[2].createdAt).not.toBe(transfers()[0].createdAt);
+    });
+
+    it('forgets a transfer that the ledger rejected', async () => {
+      mocks.iiLedger.transfer.mockRejectedValueOnce(new InsufficientFundsError(0n));
+      const { result } = renderCreateNeuron({ signer: II_SIGNER });
+
+      await expect(act(() => result.current.mutateAsync())).rejects.toBeInstanceOf(
+        InsufficientFundsError,
+      );
+
+      expect(claim).not.toHaveBeenCalled();
+      expect(storage.items.size).toBe(0);
+    });
+
+    it('does not add the lock period twice when the reply of that step is lost', async () => {
+      mocks.iiGovernance.increaseDissolveDelay.mockRejectedValueOnce(lostReply);
+      const { result } = renderCreateNeuron({ signer: II_SIGNER });
+      await expect(act(() => result.current.mutateAsync())).rejects.toThrow('connection dropped');
+      await waitFor(() =>
+        expect(result.current.currentStep).toBe(StakingWizardCreateNeuronStep.SetDissolveDelay),
+      );
+
+      mocks.iiGovernance.getNeuron.mockResolvedValue(
+        mockNeuron({ neuronId: 42n, dissolveDelaySeconds: BigInt(SECONDS_IN_DAY * 30) }),
+      );
+      await act(() => result.current.mutateAsync());
+
+      expect(mocks.iiGovernance.increaseDissolveDelay).toHaveBeenCalledTimes(1);
+      expect(transfers()).toHaveLength(1);
+      expect(result.current.currentStep).toBe(StakingWizardCreateNeuronStep.Done);
+    });
+  });
+
   it('stakes with the device: flagged transfer, anonymous claim, hotkey, then the controller steps on the device', async () => {
     const { result } = renderCreateNeuron({ signer: DEVICE_SIGNER });
 
@@ -257,7 +414,7 @@ describe('useCreateNeuron', () => {
     expect(transfer.to.toHex()).toBe(
       getStakeAccountIdentifier({ controller, memo: transfer.memo }).toHex(),
     );
-    expect(mocks.iiGovernance.stakeNeuron).not.toHaveBeenCalled();
+    expect(mocks.iiLedger.transfer).not.toHaveBeenCalled();
 
     // The claim is anonymous, with the same memo.
     expect(mocks.anonymousGovernance.claimOrRefreshNeuronFromAccount).toHaveBeenCalledWith({

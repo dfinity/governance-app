@@ -14,6 +14,8 @@ import { useClaimPendingDeviceStakes } from './useClaimPendingDeviceStakes';
 const DEVICE = 'aaaaa-aa';
 const OTHER = 'rrkah-fqaaa-aaaaa-aaaaq-cai';
 
+const SESSION = 'qaa6y-5yaaa-aaaaa-aaafa-cai';
+
 const mocks = vi.hoisted(() => ({
   claimOrRefreshNeuronFromAccount: vi.fn(),
   getAnonymousNnsGovernanceCanister: vi.fn(),
@@ -24,7 +26,9 @@ const mocks = vi.hoisted(() => ({
   clearPendingDeviceTopUp: vi.fn(),
   successNotification: vi.fn(),
   runOnDevice: vi.fn(),
-  sessionGovernance: { claimOrRefreshNeuron: vi.fn() },
+  readAllPendingSessionStakes: vi.fn(),
+  clearPendingSessionStake: vi.fn(),
+  sessionGovernance: { claimOrRefreshNeuron: vi.fn(), claimOrRefreshNeuronFromAccount: vi.fn() },
   authenticated: false,
 }));
 
@@ -38,6 +42,13 @@ vi.mock('../utils/pendingDeviceStake', () => ({
 vi.mock('../utils/pendingDeviceTopUp', () => ({
   readAllPendingDeviceTopUps: mocks.readAllPendingDeviceTopUps,
   clearPendingDeviceTopUp: mocks.clearPendingDeviceTopUp,
+}));
+vi.mock('../utils/pendingSessionStake', () => ({
+  readAllPendingSessionStakes: mocks.readAllPendingSessionStakes,
+  clearPendingSessionStake: mocks.clearPendingSessionStake,
+}));
+vi.mock('@hooks/useInternetIdentity', () => ({
+  useInternetIdentity: () => ({ identity: { getPrincipal: () => ({ toText: () => SESSION }) } }),
 }));
 vi.mock('@utils/notification', () => ({ successNotification: mocks.successNotification }));
 vi.mock('@common/ledger/deviceQueue', () => ({ runOnDevice: mocks.runOnDevice }));
@@ -72,6 +83,7 @@ describe('useClaimPendingDeviceStakes', () => {
     });
     mocks.readAllPendingDeviceStakes.mockReturnValue({});
     mocks.readAllPendingDeviceTopUps.mockReturnValue({});
+    mocks.readAllPendingSessionStakes.mockReturnValue({});
     mocks.runOnDevice.mockImplementation((_principal: string, call: () => Promise<unknown>) =>
       call(),
     );
@@ -316,6 +328,73 @@ describe('useClaimPendingDeviceStakes', () => {
       }),
     );
     expect(mocks.successNotification).not.toHaveBeenCalled();
+  });
+
+  describe('the stakes of the session', () => {
+    const now = BigInt(Date.now()) * 1_000_000n;
+    const stake = (createdAt = now) => ({
+      principal: SESSION,
+      amount: '25',
+      fromSubAccount: '',
+      createdAt: createdAt.toString(),
+    });
+    const emptyAccount = new UnrecognizedTypeError(
+      'Unrecognized ClaimOrRefresh error in {"command":[{"Error":{"error_message":"not enough funds","error_type":14}}]}',
+    );
+
+    it('claims a stake whose reply was lost, forgets it, and tells the user', async () => {
+      mocks.authenticated = true;
+      mocks.readAllPendingSessionStakes.mockReturnValue({ '7': stake() });
+      mocks.sessionGovernance.claimOrRefreshNeuronFromAccount.mockResolvedValue(42n);
+      const { invalidateQueries } = renderClaim();
+
+      await waitFor(() => expect(mocks.successNotification).toHaveBeenCalledTimes(1));
+      expect(mocks.sessionGovernance.claimOrRefreshNeuronFromAccount).toHaveBeenCalledWith({
+        controller: Principal.fromText(SESSION),
+        memo: 7n,
+      });
+      expect(mocks.clearPendingSessionStake).toHaveBeenCalledWith('7');
+      expect(mocks.successNotification.mock.calls[0][0].description).toContain('25 ICP');
+      expect(invalidateQueries).toHaveBeenCalled();
+    });
+
+    it('keeps a young record whose transfer did not land yet, and drops an expired one', async () => {
+      mocks.authenticated = true;
+      const twoDays = 2n * 24n * 60n * 60n * 1_000_000_000n;
+      mocks.readAllPendingSessionStakes.mockReturnValue({
+        '7': stake(),
+        '8': stake(now - twoDays),
+      });
+      mocks.sessionGovernance.claimOrRefreshNeuronFromAccount.mockRejectedValue(emptyAccount);
+      renderClaim();
+
+      await waitFor(() => expect(mocks.clearPendingSessionStake).toHaveBeenCalledWith('8'));
+      expect(mocks.clearPendingSessionStake).not.toHaveBeenCalledWith('7');
+      expect(mocks.successNotification).not.toHaveBeenCalled();
+    });
+
+    it('leaves the records of another principal alone', async () => {
+      mocks.authenticated = true;
+      mocks.readAllPendingSessionStakes.mockReturnValue({
+        '7': { ...stake(), principal: OTHER },
+      });
+      mocks.readAllPendingDeviceTopUps.mockReturnValue({
+        key: {
+          neuronId: '42',
+          amount: '5',
+          createdAt: '1',
+          transferred: true,
+          sessionPrincipal: OTHER,
+        },
+      });
+      renderClaim();
+
+      await waitFor(() => expect(mocks.readAllPendingDeviceTopUps).toHaveBeenCalled());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(mocks.sessionGovernance.claimOrRefreshNeuronFromAccount).not.toHaveBeenCalled();
+      expect(mocks.sessionGovernance.claimOrRefreshNeuron).not.toHaveBeenCalled();
+      expect(mocks.clearPendingDeviceTopUp).not.toHaveBeenCalled();
+    });
   });
 
   it('waits until enabled', async () => {

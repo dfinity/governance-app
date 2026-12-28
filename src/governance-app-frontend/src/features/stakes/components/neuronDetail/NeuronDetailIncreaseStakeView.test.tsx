@@ -22,7 +22,7 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 
 vi.mock('../../hooks/useIncreaseStake', () => ({
-  deviceTopUpKey: () => 'key',
+  topUpKey: () => 'key',
   useIncreaseStake: () => ({ mutateAsync: mocks.mutateAsync, isPending: false }),
 }));
 vi.mock('../../hooks/useClaimPendingDeviceStakes', () => ({
@@ -70,7 +70,7 @@ const topUp = (controller: string, amount: string) => {
 describe('NeuronDetailIncreaseStakeView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.mutateAsync.mockResolvedValue(undefined);
+    mocks.mutateAsync.mockResolvedValue({ alreadySent: false });
     mocks.accountBalance.mockResolvedValue(0n);
     mocks.location.href = '/neurons?view=increase-stake';
     mocks.getNeuron.mockResolvedValue(mockNeuron({ fullNeuron: { cachedNeuronStake: 0n } }));
