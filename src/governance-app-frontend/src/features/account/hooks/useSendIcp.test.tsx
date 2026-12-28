@@ -253,16 +253,25 @@ describe('useSendIcp', () => {
       expect(new Set(sent).size).toBe(1);
     });
 
-    it('asks for a check when the ledger can no longer detect a duplicate', async () => {
-      mocks.iiLedger.transfer
-        .mockRejectedValueOnce(lostReply)
-        .mockRejectedValueOnce(new TxTooOldError(0));
-      const { result } = renderSendIcp();
+    it('asks for a check before a new payment when the ledger can no longer detect a duplicate', async () => {
+      const now = vi.spyOn(Date, 'now');
+      mocks.iiLedger.transfer.mockRejectedValueOnce(lostReply);
+      const first = renderSendIcp();
+      await expect(act(() => first.result.current.mutateAsync(payment))).rejects.toThrow();
+      first.unmount();
 
-      await expect(act(() => result.current.mutateAsync(payment))).rejects.toThrow();
-      await expect(act(() => result.current.mutateAsync(payment))).rejects.toThrow(
+      now.mockReturnValue(Date.now() + 25 * 60 * 60 * 1000);
+      mocks.iiLedger.transfer.mockRejectedValueOnce(new TxTooOldError(0));
+      const second = renderSendIcp();
+      await expect(act(() => second.result.current.mutateAsync(payment))).rejects.toThrow(
         'Check your transactions before you send it again.',
       );
+      expect(createdAts()[1]).toBe(createdAts()[0]);
+
+      // The user knows now, so the next attempt is a new payment.
+      await act(() => second.result.current.mutateAsync(payment));
+      expect(createdAts()[2]).not.toBe(createdAts()[0]);
+      now.mockRestore();
     });
 
     it('starts a new transaction after the ledger rejected the payment', async () => {
