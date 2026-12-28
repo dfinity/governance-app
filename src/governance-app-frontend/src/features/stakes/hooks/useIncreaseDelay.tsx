@@ -9,9 +9,12 @@ import { DeviceActionDetail } from '@features/ledger/components/DeviceActionDeta
 import { STAKING_WIZARD_DISSOLVE_DELAY_OPTIONS } from '@features/stakes/components/stakingWizard/constants';
 
 import { useNnsGovernance } from '@hooks/governance';
+import { DeviceActionCancelledError } from '@hooks/useDeviceAction';
 import { useInternetIdentity } from '@hooks/useInternetIdentity';
-import { formatDissolveDelay } from '@utils/neuron';
+import { formatDissolveDelay, getNeuronDissolveDelaySeconds } from '@utils/neuron';
 import { failedRefresh, QUERY_KEYS } from '@utils/query';
+import { getDeviceSessionGeneration } from '@common/ledger/deviceQueue';
+import { LedgerDeviceError, LedgerErrorCode } from '@common/ledger/errors';
 import { II_SIGNER, type Signer } from '@common/ledger/signer';
 
 import { useLedgerNeuronCall } from './useLedgerNeuronCall';
@@ -19,7 +22,6 @@ import { useLedgerNeuronCall } from './useLedgerNeuronCall';
 type IncreaseDelayParams = {
   neuronId: bigint;
   dissolveDelaySeconds: number;
-  currentDissolveDelaySeconds: number;
   /** Who signs the call. The neuron controller. Defaults to the Internet Identity session. */
   signer?: Signer;
 };
@@ -42,10 +44,19 @@ export function useIncreaseDelay() {
         throw new Error(t(($) => $.neuronDetailModal.increaseDelay.errors.failed));
       }
 
-      const additional = Math.max(
-        params.dissolveDelaySeconds - params.currentDissolveDelaySeconds,
-        0,
-      );
+      // The increase is additive, and the delay on the screen can be old, for example after an
+      // attempt that succeeded but whose reply was lost. So measure the increase from the
+      // certified delay. The session reads, because the device would ask for one more approval.
+      const readMissingDelay = async (): Promise<number> => {
+        const neuron = await governanceCanister.getNeuron({
+          neuronId: params.neuronId,
+          certified: true,
+        });
+        if (!neuron?.fullNeuron) {
+          throw new Error(t(($) => $.neuronDetailModal.increaseDelay.errors.failed));
+        }
+        return params.dissolveDelaySeconds - Number(getNeuronDissolveDelaySeconds(neuron));
+      };
       const increaseDelay = (canister: NnsGovernanceCanister) =>
         canister.increaseDissolveDelay({
           neuronId: params.neuronId,
@@ -59,10 +70,30 @@ export function useIncreaseDelay() {
           })
           .catch(failedRefresh);
 
+      const generation = getDeviceSessionGeneration();
+      const additional = await readMissingDelay();
+      // A logout during the read must not open a device request in the next session.
+      if (signer.kind === 'ledger' && generation !== getDeviceSessionGeneration()) {
+        throw new LedgerDeviceError(LedgerErrorCode.SessionClosed);
+      }
+      if (additional <= 0) {
+        await refresh();
+        return;
+      }
+
       if (signer.kind === 'ledger') {
         await runLedgerCall(
-          async (canister) => {
-            await increaseDelay(canister);
+          async (canister, signal) => {
+            // An earlier call can finish while this one waits in the queue of the device. The
+            // dialog shows `additional`, so the device must sign that value or nothing.
+            const missing = await readMissingDelay();
+            if (signal.aborted) throw new DeviceActionCancelledError();
+            if (missing > 0) {
+              if (missing < additional) {
+                throw new Error(t(($) => $.neuronDetailModal.increaseDelay.errors.failed));
+              }
+              await increaseDelay(canister);
+            }
             await refresh();
           },
           {

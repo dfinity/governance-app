@@ -111,6 +111,7 @@ describe('DisburseMaturityModal destination suggestions', () => {
       neuronId: 1n,
       destination: { kind: 'icp', accountIdentifier: ids.DEVICE_ACCOUNT_ID },
       percentageToDisburse: 100,
+      shownNeuron: expect.objectContaining({ neuronId: 1n }),
       signer: II_SIGNER,
     });
   });

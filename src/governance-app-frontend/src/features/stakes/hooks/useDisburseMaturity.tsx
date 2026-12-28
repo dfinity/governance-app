@@ -1,6 +1,6 @@
 import { AccountIdentifier, SubAccount } from '@icp-sdk/canisters/ledger/icp';
 import { encodeIcrcAccount } from '@icp-sdk/canisters/ledger/icrc';
-import type { NnsGovernanceCanister } from '@icp-sdk/canisters/nns';
+import type { NeuronInfo, NnsGovernanceCanister } from '@icp-sdk/canisters/nns';
 import { Principal } from '@icp-sdk/core/principal';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -11,7 +11,9 @@ import { analytics } from '@features/analytics/service';
 import { DeviceActionDetail } from '@features/ledger/components/DeviceActionDetail';
 
 import { useNnsGovernance } from '@hooks/governance';
+import { DeviceActionCancelledError } from '@hooks/useDeviceAction';
 import { useInternetIdentity } from '@hooks/useInternetIdentity';
+import { getNeuronFreeMaturityE8s } from '@utils/neuron';
 import { failedRefresh, QUERY_KEYS } from '@utils/query';
 import { II_SIGNER, type Signer } from '@common/ledger/signer';
 
@@ -26,6 +28,8 @@ type DisburseMaturityParams = {
   destination: DisburseMaturityDestination;
   // Integer 1-100; the canister converts this share of the neuron's maturity to ICP.
   percentageToDisburse: number;
+  /** The neuron that the user saw when they chose the percentage. */
+  shownNeuron: NeuronInfo;
   /** Who signs the call. The neuron controller. Defaults to the Internet Identity session. */
   signer?: Signer;
 };
@@ -50,6 +54,21 @@ const formatDestination = (destination: DisburseMaturityDestination): string =>
         owner: destination.owner,
         subaccount: normalizeIcrcSubaccount(destination.subaccount),
       });
+
+const getDisbursementTimestamps = ({ fullNeuron }: NeuronInfo) =>
+  (fullNeuron?.maturityDisbursementsInProgress ?? []).map(
+    ({ timestampOfDisbursementSeconds }) => timestampOfDisbursementSeconds,
+  );
+
+// New voting rewards can hide the lower maturity, so the active disbursements count too.
+const hasNewDisbursement = (shown: NeuronInfo, current: NeuronInfo): boolean => {
+  const known = new Set(getDisbursementTimestamps(shown));
+
+  return (
+    getNeuronFreeMaturityE8s(current) < getNeuronFreeMaturityE8s(shown) ||
+    getDisbursementTimestamps(current).some((timestamp) => !known.has(timestamp))
+  );
+};
 
 /**
  * Hook to disburse maturity from a neuron.
@@ -97,6 +116,23 @@ export function useDisburseMaturity() {
         });
       };
 
+      // A percentage of the remaining maturity is a second disbursement, for example after an
+      // attempt that succeeded but whose reply was lost. So stop if the certified neuron shows one.
+      // The session reads, because the device would ask for one more approval.
+      const checkMaturity = async (signal?: AbortSignal) => {
+        const neuron = await governanceCanister.getNeuron({
+          neuronId: params.neuronId,
+          certified: true,
+        });
+        if (signal?.aborted) throw new DeviceActionCancelledError();
+        if (!neuron?.fullNeuron) {
+          throw new Error(t(($) => $.neuronDetailModal.disburseMaturity.errors.failed));
+        }
+        if (!hasNewDisbursement(params.shownNeuron, neuron)) return;
+        await refresh();
+        throw new Error(t(($) => $.neuronDetailModal.disburseMaturity.errors.maturityChanged));
+      };
+
       const refresh = () =>
         Promise.all([
           queryClient.invalidateQueries({
@@ -110,7 +146,8 @@ export function useDisburseMaturity() {
 
       if (signer.kind === 'ledger') {
         await runLedgerCall(
-          async (canister) => {
+          async (canister, signal) => {
+            await checkMaturity(signal);
             await disburseMaturity(canister);
             await refresh();
           },
@@ -132,6 +169,7 @@ export function useDisburseMaturity() {
           },
         );
       } else {
+        await checkMaturity();
         await disburseMaturity(governanceCanister);
         await refresh();
       }

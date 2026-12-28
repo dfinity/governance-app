@@ -50,7 +50,6 @@ export function NeuronDetailIncreaseDelayView({
       await mutateAsync({
         neuronId: neuron.neuronId,
         dissolveDelaySeconds: selectedSeconds,
-        currentDissolveDelaySeconds: currentDelaySeconds,
         signer,
       });
 
