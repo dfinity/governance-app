@@ -1,14 +1,3 @@
-import { nowInBigIntNanoSeconds } from '@dfinity/utils';
-
-import { NANOSECONDS_IN_SECOND, SECONDS_IN_DAY } from '@constants/extra';
-
-// The ledger detects a duplicate only for a `created_at_time` of the last 24 hours.
-const LEDGER_TRANSACTION_WINDOW_NANOS = BigInt(SECONDS_IN_DAY) * BigInt(NANOSECONDS_IN_SECOND);
-
-/** True if the ledger does not accept a transfer with this `createdAt` any more. */
-export const isTransferExpired = (createdAt: bigint): boolean =>
-  nowInBigIntNanoSeconds() - createdAt > LEDGER_TRANSACTION_WINDOW_NANOS;
-
 /**
  * Records of transfers that are not finished, in one `localStorage` item. They survive a page
  * reload, and all tabs share them.
