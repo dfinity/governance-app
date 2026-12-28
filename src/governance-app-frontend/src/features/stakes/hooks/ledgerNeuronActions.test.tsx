@@ -1,7 +1,7 @@
 import '@/i18n/config';
 
 import { encodeIcrcAccount } from '@icp-sdk/canisters/ledger/icrc';
-import { NeuronState } from '@icp-sdk/canisters/nns';
+import { type MaturityDisbursement, NeuronState } from '@icp-sdk/canisters/nns';
 import { Principal } from '@icp-sdk/core/principal';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, renderHook, screen } from '@testing-library/react';
@@ -10,8 +10,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AnalyticsEvent } from '@features/analytics/events';
 
-import { cancelPendingDeviceAction, usePendingDeviceAction } from '@hooks/useDeviceAction';
+import {
+  cancelPendingDeviceAction,
+  DeviceActionCancelledError,
+  usePendingDeviceAction,
+} from '@hooks/useDeviceAction';
 import { QUERY_KEYS } from '@utils/query';
+import { mockDisbursement, mockNeuron } from '@fixtures/neuron';
 import { II_SIGNER, type Signer } from '@common/ledger/signer';
 
 import { useDisburseMaturity } from './useDisburseMaturity';
@@ -76,6 +81,11 @@ const NEURON_ID = 7n;
 const ACCOUNT = 'd3e13d4777e22367532053190b6c6ccf57444a61337e996242b1abfb52cf92c8';
 const OWNER = Principal.fromText('rrkah-fqaaa-aaaaa-aaaaq-cai');
 const SUBACCOUNT = Uint8Array.from({ length: 32 }, (_, i) => (i === 31 ? 7 : 0));
+
+const SHOWN_NEURON = mockNeuron({
+  state: NeuronState.Locked,
+  fullNeuron: { maturityE8sEquivalent: 100n, dissolveState: { DissolveDelaySeconds: 50n } },
+});
 
 type Method = keyof typeof mocks.deviceCanister;
 
@@ -209,7 +219,7 @@ const CASES: Case[] = [
           neuronId: NEURON_ID,
           destination: { kind: 'icp', accountIdentifier: ACCOUNT },
           percentageToDisburse: 50,
-          freeMaturityE8s: 100n,
+          shownNeuron: SHOWN_NEURON,
           signer,
         });
     },
@@ -227,7 +237,7 @@ const CASES: Case[] = [
           neuronId: NEURON_ID,
           destination: { kind: 'icrc1', owner: OWNER },
           percentageToDisburse: 100,
-          freeMaturityE8s: 100n,
+          shownNeuron: SHOWN_NEURON,
           signer,
         });
     },
@@ -249,7 +259,7 @@ const CASES: Case[] = [
           neuronId: NEURON_ID,
           destination: { kind: 'icrc1', owner: OWNER, subaccount: SUBACCOUNT },
           percentageToDisburse: 25,
-          freeMaturityE8s: 100n,
+          shownNeuron: SHOWN_NEURON,
           signer,
         });
     },
@@ -274,6 +284,7 @@ describe.each(CASES)('$name', ({ setup, method, args, action, detail }) => {
     for (const canister of [mocks.sessionCanister, mocks.deviceCanister]) {
       for (const fn of Object.values(canister)) fn.mockReset().mockResolvedValue(undefined);
     }
+    mocks.sessionCanister.getNeuron.mockResolvedValue(SHOWN_NEURON);
     mocks.getNnsGovernanceCanister.mockReset().mockResolvedValue(mocks.deviceCanister);
     mocks.runOnDevice.mockReset().mockImplementation((_principal, call) => call());
     mocks.event.mockReset();
@@ -370,6 +381,7 @@ describe.each([
     for (const mock of [mocks.sessionCanister, mocks.deviceCanister]) {
       for (const fn of Object.values(mock)) fn.mockReset().mockResolvedValue(undefined);
     }
+    mocks.sessionCanister.getNeuron.mockResolvedValue(SHOWN_NEURON);
     mocks.getNnsGovernanceCanister.mockReset().mockResolvedValue(mocks.deviceCanister);
     mocks.runOnDevice.mockReset().mockImplementation((_principal, call) => call());
   });
@@ -385,11 +397,12 @@ describe.each([
       });
   };
   const mockDelay = (seconds: bigint) =>
-    mocks.sessionCanister.getNeuron.mockResolvedValue({
-      state: NeuronState.Locked,
-      dissolveDelaySeconds: seconds,
-      fullNeuron: { dissolveState: { DissolveDelaySeconds: seconds } },
-    });
+    mocks.sessionCanister.getNeuron.mockResolvedValue(
+      mockNeuron({
+        state: NeuronState.Locked,
+        fullNeuron: { dissolveState: { DissolveDelaySeconds: seconds } },
+      }),
+    );
   const disburse = () => {
     const result = renderWithClient(useDisburseMaturity);
     return () =>
@@ -397,12 +410,17 @@ describe.each([
         neuronId: NEURON_ID,
         destination: { kind: 'icp', accountIdentifier: ACCOUNT },
         percentageToDisburse: 50,
-        freeMaturityE8s: 100n,
+        shownNeuron: SHOWN_NEURON,
         signer,
       });
   };
-  const mockMaturity = (maturityE8sEquivalent: bigint) =>
-    mocks.sessionCanister.getNeuron.mockResolvedValue({ fullNeuron: { maturityE8sEquivalent } });
+  const mockMaturity = (
+    maturityE8sEquivalent: bigint,
+    maturityDisbursementsInProgress?: MaturityDisbursement[],
+  ) =>
+    mocks.sessionCanister.getNeuron.mockResolvedValue(
+      mockNeuron({ fullNeuron: { maturityE8sEquivalent, maturityDisbursementsInProgress } }),
+    );
 
   it('does not increase a delay that already has the target', async () => {
     mockDelay(170n);
@@ -427,15 +445,17 @@ describe.each([
     });
   });
 
-  it('uses the delay on the screen when the session cannot read the full neuron', async () => {
-    mocks.sessionCanister.getNeuron.mockResolvedValue({ state: NeuronState.Locked });
+  it('sends nothing when the session cannot read the full neuron', async () => {
+    mocks.sessionCanister.getNeuron.mockResolvedValue(undefined);
 
-    await act(increaseDelay());
+    for (const run of [increaseDelay(), disburse()]) {
+      await act(async () => {
+        await expect(run()).rejects.toThrow('Please try again.');
+      });
+    }
 
-    expect(canister.increaseDissolveDelay).toHaveBeenCalledWith({
-      neuronId: NEURON_ID,
-      additionalDissolveDelaySeconds: 120,
-    });
+    expect(canister.increaseDissolveDelay).not.toHaveBeenCalled();
+    expect(canister.disburseMaturity).not.toHaveBeenCalled();
   });
 
   it('does not disburse when the maturity went down, and refreshes the neurons', async () => {
@@ -444,7 +464,7 @@ describe.each([
 
     const run = disburse();
     await act(async () => {
-      await expect(run()).rejects.toThrow('The neuron has less maturity than shown.');
+      await expect(run()).rejects.toThrow('The maturity of this neuron changed.');
     });
 
     expect(canister.disburseMaturity).not.toHaveBeenCalled();
@@ -460,4 +480,40 @@ describe.each([
 
     expect(canister.disburseMaturity).toHaveBeenCalledOnce();
   });
+
+  it('does not disburse when new rewards hide an earlier disbursement', async () => {
+    mockMaturity(120n, [mockDisbursement({ timestampOfDisbursementSeconds: 9n })]);
+    const run = disburse();
+
+    await act(async () => {
+      await expect(run()).rejects.toThrow('The maturity of this neuron changed.');
+    });
+
+    expect(canister.disburseMaturity).not.toHaveBeenCalled();
+  });
+});
+
+it('does not ask the device for a signature after a cancel during the read', async () => {
+  queryClient = new QueryClient();
+  mocks.deviceCanister.increaseDissolveDelay.mockReset();
+  mocks.deviceCanister.disburseMaturity.mockReset();
+  mocks.getNnsGovernanceCanister.mockReset().mockResolvedValue(mocks.deviceCanister);
+  mocks.runOnDevice.mockReset().mockImplementation((_principal, call) => call());
+
+  const actions = CASES.filter(({ method }) =>
+    ['increaseDissolveDelay', 'disburseMaturity'].includes(method),
+  );
+  for (const { setup } of actions) {
+    mocks.sessionCanister.getNeuron.mockImplementation(async () => {
+      cancelPendingDeviceAction();
+      return SHOWN_NEURON;
+    });
+    const mutate = setup();
+    await act(async () => {
+      await expect(mutate(DEVICE_SIGNER)).rejects.toBeInstanceOf(DeviceActionCancelledError);
+    });
+  }
+
+  expect(mocks.deviceCanister.increaseDissolveDelay).not.toHaveBeenCalled();
+  expect(mocks.deviceCanister.disburseMaturity).not.toHaveBeenCalled();
 });

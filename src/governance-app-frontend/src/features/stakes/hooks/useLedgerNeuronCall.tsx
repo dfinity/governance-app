@@ -41,7 +41,8 @@ export type LedgerNeuronCallOptions = {
 export const useLedgerNeuronCall =
   () =>
   <T,>(
-    call: (canister: NnsGovernanceCanister) => Promise<T>,
+    /** A call that waits before it asks for the signature must check the signal first. */
+    call: (canister: NnsGovernanceCanister, signal: AbortSignal) => Promise<T>,
     { principal, action, description, detail }: LedgerNeuronCallOptions,
   ): Promise<T> =>
     runApprovedDeviceCall(
@@ -50,7 +51,7 @@ export const useLedgerNeuronCall =
         const canister = await getNnsGovernanceCanister({ signer: { kind: 'ledger', principal } });
         // A cancel during the connection must not start a signing request.
         if (signal.aborted) throw new DeviceActionCancelledError();
-        return call(canister);
+        return call(canister, signal);
       },
       { description, detail },
     ).then(

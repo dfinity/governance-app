@@ -85,7 +85,10 @@ describe('useLedgerNeuronCall', () => {
     expect(mocks.getNnsGovernanceCanister).toHaveBeenCalledWith({
       signer: { kind: 'ledger', principal: DEVICE },
     });
-    expect(call).toHaveBeenCalledWith(await mocks.getNnsGovernanceCanister.mock.results[0].value);
+    expect(call).toHaveBeenCalledWith(
+      await mocks.getNnsGovernanceCanister.mock.results[0].value,
+      expect.any(AbortSignal),
+    );
     expect(mocks.event).toHaveBeenCalledWith(AnalyticsEvent.LedgerDeviceAction, {
       action: 'stake_maturity',
     });

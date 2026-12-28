@@ -111,7 +111,7 @@
       "amountTooLow": "Minimum amount is {{min}} maturity.",
       "noDestination": "Enter a destination account.",
       "invalidDestination": "The destination is not a valid account.",
-      "maturityChanged": "The neuron has less maturity than shown. An earlier disbursement may have gone through. Check the active disbursements before you try again.",
+      "maturityChanged": "The maturity of this neuron changed. An earlier disbursement may have gone through. Check the active disbursements before you try again.",
       "failed": "Failed to disburse maturity. Please try again."
     }
   },

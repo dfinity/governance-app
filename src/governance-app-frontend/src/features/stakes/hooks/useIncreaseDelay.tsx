@@ -9,6 +9,7 @@ import { DeviceActionDetail } from '@features/ledger/components/DeviceActionDeta
 import { STAKING_WIZARD_DISSOLVE_DELAY_OPTIONS } from '@features/stakes/components/stakingWizard/constants';
 
 import { useNnsGovernance } from '@hooks/governance';
+import { DeviceActionCancelledError } from '@hooks/useDeviceAction';
 import { useInternetIdentity } from '@hooks/useInternetIdentity';
 import { formatDissolveDelay, getNeuronDissolveDelaySeconds } from '@utils/neuron';
 import { failedRefresh, QUERY_KEYS } from '@utils/query';
@@ -49,14 +50,16 @@ export function useIncreaseDelay() {
       // The increase is additive, and the delay on the screen can be old, for example after an
       // attempt that succeeded but whose reply was lost. So measure the increase from the
       // certified delay. The session reads, because the device would ask for one more approval.
-      const increaseDelay = async (canister: NnsGovernanceCanister) => {
+      const increaseDelay = async (canister: NnsGovernanceCanister, signal?: AbortSignal) => {
         const neuron = await governanceCanister.getNeuron({
           neuronId: params.neuronId,
           certified: true,
         });
-        const missing = neuron?.fullNeuron
-          ? params.dissolveDelaySeconds - Number(getNeuronDissolveDelaySeconds(neuron))
-          : additional;
+        if (signal?.aborted) throw new DeviceActionCancelledError();
+        if (!neuron?.fullNeuron) {
+          throw new Error(t(($) => $.neuronDetailModal.increaseDelay.errors.failed));
+        }
+        const missing = params.dissolveDelaySeconds - Number(getNeuronDissolveDelaySeconds(neuron));
         if (missing <= 0) return;
         await canister.increaseDissolveDelay({
           neuronId: params.neuronId,
@@ -73,8 +76,8 @@ export function useIncreaseDelay() {
 
       if (signer.kind === 'ledger') {
         await runLedgerCall(
-          async (canister) => {
-            await increaseDelay(canister);
+          async (canister, signal) => {
+            await increaseDelay(canister, signal);
             await refresh();
           },
           {

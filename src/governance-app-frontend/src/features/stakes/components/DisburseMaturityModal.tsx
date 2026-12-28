@@ -155,7 +155,7 @@ export function DisburseMaturityModal({ neuron, isOpen, onOpenChange }: Props) {
         neuronId: neuron.neuronId,
         destination: target,
         percentageToDisburse: percentage,
-        freeMaturityE8s,
+        shownNeuron: neuron,
         signer,
       }),
     );
